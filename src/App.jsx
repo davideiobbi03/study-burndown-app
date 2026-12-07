@@ -759,6 +759,13 @@ const DEFAULT_UI_STATE = {
   selectedMedYear: 1,
   expandedTirocini: { tir_2: true, tir_3: true },
   expandedBlocks: {},
+  collapsedSections: {
+    burndown: false,
+    spaced_repetition: false,
+    progress_log: false,
+    pomodoro: false,
+    parameters: true, // Parametri compatti di default per salvare spazio
+  },
   showPomoHistory: false,
   srFilter: 'due',
 };
@@ -778,6 +785,19 @@ function sanitizeUiState(raw) {
     raw.expandedBlocks && typeof raw.expandedBlocks === 'object'
       ? raw.expandedBlocks
       : {};
+  const collapsedSections =
+    raw.collapsedSections && typeof raw.collapsedSections === 'object'
+      ? {
+          burndown: Boolean(raw.collapsedSections.burndown),
+          spaced_repetition: Boolean(raw.collapsedSections.spaced_repetition),
+          progress_log: Boolean(raw.collapsedSections.progress_log),
+          pomodoro: Boolean(raw.collapsedSections.pomodoro),
+          parameters:
+            raw.collapsedSections.parameters !== undefined
+              ? Boolean(raw.collapsedSections.parameters)
+              : true,
+        }
+      : DEFAULT_UI_STATE.collapsedSections;
   const showPomoHistory = Boolean(raw.showPomoHistory);
   const srFilter = ['due', 'upcoming', 'all'].includes(raw.srFilter)
     ? raw.srFilter
@@ -788,6 +808,7 @@ function sanitizeUiState(raw) {
     selectedMedYear,
     expandedTirocini,
     expandedBlocks,
+    collapsedSections,
     showPomoHistory,
     srFilter,
   };
@@ -879,6 +900,31 @@ export default function App() {
       tirocini: createDefaultTirocini(),
     };
   });
+
+  // --- STATO SEZIONI A SCOMPARSA TRACKER STUDIO ---
+  const [collapsedSections, setCollapsedSections] = useState(
+    initialUiState.collapsedSections
+  );
+
+  const toggleSectionCollapsed = useCallback((sectionId) => {
+    setCollapsedSections((prev) => ({
+      ...prev,
+      [sectionId]: !prev[sectionId],
+    }));
+  }, []);
+
+  const areAllSectionsCollapsed = useMemo(() => {
+    return ALL_SECTION_IDS.every((id) => Boolean(collapsedSections[id]));
+  }, [collapsedSections]);
+
+  const handleToggleAllTrackerSections = () => {
+    const nextCollapsed = !areAllSectionsCollapsed;
+    const updated = {};
+    ALL_SECTION_IDS.forEach((id) => {
+      updated[id] = nextCollapsed;
+    });
+    setCollapsedSections(updated);
+  };
 
   // --- STATO PAGINA TIROCINI ---
   const [newTirocinioModuleName, setNewTirocinioModuleName] = useState('');
@@ -1667,6 +1713,7 @@ export default function App() {
           selectedMedYear,
           expandedTirocini,
           expandedBlocks,
+          collapsedSections,
           showPomoHistory,
           srFilter,
         })
@@ -1679,6 +1726,7 @@ export default function App() {
     selectedMedYear,
     expandedTirocini,
     expandedBlocks,
+    collapsedSections,
     showPomoHistory,
     srFilter,
   ]);
@@ -1796,6 +1844,7 @@ export default function App() {
       setSelectedMedYear(cleanUi.selectedMedYear);
       setExpandedTirocini(cleanUi.expandedTirocini);
       setExpandedBlocks(cleanUi.expandedBlocks);
+      setCollapsedSections(cleanUi.collapsedSections);
       setShowPomoHistory(cleanUi.showPomoHistory);
       setSrFilter(cleanUi.srFilter);
     }
@@ -1926,6 +1975,7 @@ export default function App() {
           selectedMedYear,
           expandedTirocini,
           expandedBlocks,
+          collapsedSections,
           showPomoHistory,
           srFilter,
         },
@@ -2004,6 +2054,7 @@ export default function App() {
       selectedMedYear,
       expandedTirocini,
       expandedBlocks,
+      collapsedSections,
       showPomoHistory,
       srFilter,
       pomoStudyMin,
@@ -2138,6 +2189,7 @@ export default function App() {
     selectedMedYear,
     expandedTirocini,
     expandedBlocks,
+    collapsedSections,
     showPomoHistory,
     srFilter,
     pomoStudyMin,
@@ -2248,6 +2300,7 @@ export default function App() {
         selectedMedYear,
         expandedTirocini,
         expandedBlocks,
+        collapsedSections,
         showPomoHistory,
         srFilter,
       },
@@ -3418,7 +3471,7 @@ export default function App() {
     (1 - Math.min(1, Math.max(0, pomoStats.progressPct / 100)));
 
   const renderOrderControls = (sectionId, col, index, totalInCol) => {
-    const orderBtnClass = `p-2 sm:p-1.5 rounded-lg disabled:opacity-30 disabled:pointer-events-none transition cursor-pointer ${
+    const orderBtnClass = `p-1.5 rounded-lg disabled:opacity-30 disabled:pointer-events-none transition cursor-pointer ${
       isDark
         ? 'hover:bg-slate-700/80 hover:text-slate-100'
         : 'hover:bg-white hover:text-slate-900 hover:shadow-2xs'
@@ -3428,7 +3481,8 @@ export default function App() {
       <div
         role="group"
         aria-label="Controlli posizione sezione"
-        className={`inline-flex items-center gap-0.5 rounded-xl p-1 border transition-colors shrink-0 ${
+        onClick={(e) => e.stopPropagation()}
+        className={`inline-flex items-center gap-0.5 rounded-xl p-0.5 border transition-colors shrink-0 ${
           isReorderMode
             ? isDark
               ? 'bg-indigo-950/80 border-indigo-700/90 text-indigo-300 shadow-xs'
@@ -3495,6 +3549,7 @@ export default function App() {
 
   const renderSection = (sectionId, col, index, totalInCol) => {
     const isNarrow = col === 'right' && layout.left.length > 0;
+    const isCollapsed = Boolean(collapsedSections[sectionId]);
     const isBeingDragged = draggedSection?.id === sectionId;
     const isDropTargetBefore =
       dragOverTarget?.col === col &&
@@ -3506,6 +3561,29 @@ export default function App() {
       col,
       index,
       totalInCol
+    );
+
+    const collapseToggleBtn = (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleSectionCollapsed(sectionId);
+        }}
+        className={`p-1.5 rounded-xl border transition cursor-pointer shrink-0 ${
+          isDark
+            ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-white'
+            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+        }`}
+        title={isCollapsed ? 'Espandi sezione' : 'Comprimi sezione'}
+        aria-expanded={!isCollapsed}
+      >
+        {isCollapsed ? (
+          <ChevronRight className="w-4 h-4" />
+        ) : (
+          <ChevronDown className="w-4 h-4" />
+        )}
+      </button>
     );
 
     let sectionContent = null;
@@ -3523,1216 +3601,1331 @@ export default function App() {
 
       sectionContent = (
         <section
-          className={`rounded-2xl border p-4 sm:p-5 shadow-sm space-y-4 ${cardSurfaceClass}`}
+          className={`rounded-2xl border shadow-sm transition-all ${cardSurfaceClass} ${
+            isCollapsed ? 'px-3.5 py-2.5 sm:px-4 sm:py-3' : 'p-3.5 sm:p-4 space-y-3'
+          }`}
         >
-          <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
-            <div className="min-w-0 flex-1">
-              <h3
-                className={`text-base sm:text-lg font-bold truncate ${
-                  isDark ? 'text-slate-100' : 'text-slate-900'
-                }`}
-              >
-                Burn-down Chart — {activeExam.name || 'Esame'}
-              </h3>
-              <p
-                className={`text-xs ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                Confronto tra discesa ideale, pagine reali rimanenti e
-                proiezione futura
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:text-xs font-medium">
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ${
-                    isDark
-                      ? 'bg-slate-800 text-slate-300'
-                      : 'bg-slate-100 text-slate-700'
-                  }`}
-                >
-                  <span
-                    className={`w-3 h-0.5 border-t-2 border-dashed ${
-                      isDark ? 'border-slate-400' : 'border-slate-500'
-                    }`}
-                  />
-                  Ideale
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ${
-                    isDark
-                      ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/60'
-                      : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                  }`}
-                >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: statusStyles.lineColor }}
-                  />
-                  Reale
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ${indigoPillClass}`}
-                >
-                  <span className="w-3 h-0.5 border-t-2 border-dotted border-indigo-500" />
-                  Proiezione
-                </span>
-                {analytics.whatIfEnabled && (
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
-                      isDark
-                        ? 'bg-amber-950/70 text-amber-300 border-amber-800/60'
-                        : 'bg-amber-50 text-amber-800 border-amber-200'
+          <div
+            onClick={() => toggleSectionCollapsed('burndown')}
+            className="flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none"
+          >
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              {collapseToggleBtn}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3
+                    className={`text-sm sm:text-base font-bold truncate ${
+                      isDark ? 'text-slate-100' : 'text-slate-900'
                     }`}
                   >
-                    <span className="w-3 h-0.5 border-t-2 border-dashed border-amber-500" />
-                    What-If ({analytics.whatIfPace} pag/gg)
-                  </span>
+                    Burn-down Chart
+                  </h3>
+                  {isCollapsed && (
+                    <span
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${indigoPillClass}`}
+                    >
+                      {analytics.completedPages}/{analytics.totalPages} pag ·{' '}
+                      {analytics.newRequiredPace.toFixed(1)} pag/gg
+                    </span>
+                  )}
+                </div>
+                {!isCollapsed && (
+                  <p
+                    className={`text-[11px] ${
+                      isDark ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
+                    Discesa ideale, pagine reali rimanenti e proiezione
+                  </p>
                 )}
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!isCollapsed && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="hidden sm:flex flex-wrap items-center gap-1 text-[11px] font-medium"
+                >
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full ${
+                      isDark
+                        ? 'bg-slate-800 text-slate-300'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`w-2.5 h-0.5 border-t-2 border-dashed ${
+                        isDark ? 'border-slate-400' : 'border-slate-500'
+                      }`}
+                    />
+                    Ideale
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full ${
+                      isDark
+                        ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/60'
+                        : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    }`}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full"
+                      style={{ backgroundColor: statusStyles.lineColor }}
+                    />
+                    Reale
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full ${indigoPillClass}`}
+                  >
+                    <span className="w-2.5 h-0.5 border-t-2 border-dotted border-indigo-500" />
+                    Proiezione
+                  </span>
+                  {analytics.whatIfEnabled && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${
+                        isDark
+                          ? 'bg-amber-950/70 text-amber-300 border-amber-800/60'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      What-If ({analytics.whatIfPace})
+                    </span>
+                  )}
+                </div>
+              )}
               {orderControls}
             </div>
           </div>
 
-          {/* SIMULATORE WHAT-IF */}
-          <div
-            className={`rounded-xl border p-3 space-y-2.5 ${
-              analytics.whatIfEnabled
-                ? isDark
-                  ? 'bg-amber-950/20 border-amber-800/60'
-                  : 'bg-amber-50/55 border-amber-200/90'
-                : subPanelClass
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label
-                className={`inline-flex items-center gap-2 text-xs font-bold cursor-pointer select-none min-h-[32px] ${
-                  isDark ? 'text-slate-200' : 'text-slate-800'
+          {!isCollapsed && (
+            <>
+              {/* SIMULATORE WHAT-IF */}
+              <div
+                className={`rounded-xl border p-2.5 space-y-2 ${
+                  analytics.whatIfEnabled
+                    ? isDark
+                      ? 'bg-amber-950/20 border-amber-800/60'
+                      : 'bg-amber-50/55 border-amber-200/90'
+                    : subPanelClass
                 }`}
               >
-                <input
-                  type="checkbox"
-                  checked={analytics.whatIfEnabled}
-                  onChange={(e) =>
-                    updateActiveExam({ whatIfEnabled: e.target.checked })
-                  }
-                  className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
-                />
-                <span>Simulazione What-If</span>
-              </label>
-
-              {analytics.whatIfEnabled && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`text-[11px] font-medium ${
-                      isDark ? 'text-slate-400' : 'text-slate-500'
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    className={`inline-flex items-center gap-2 text-xs font-bold cursor-pointer select-none ${
+                      isDark ? 'text-slate-200' : 'text-slate-800'
                     }`}
                   >
-                    Ritmo ipotetico:
-                  </span>
-                  <input
-                    type="number"
-                    min="0.5"
-                    max="500"
-                    step="0.5"
-                    value={activeExam.whatIfPace ?? 20}
-                    onChange={(e) =>
-                      updateActiveExam({
-                        whatIfPace: Math.max(0.5, Number(e.target.value) || 0.5),
-                      })
-                    }
-                    className={`w-20 rounded-lg border px-2 py-1 text-xs font-bold ${inputSurfaceClass}`}
-                  />
-                  <span
-                    className={`text-[11px] font-semibold ${
-                      isDark ? 'text-slate-400' : 'text-slate-500'
-                    }`}
-                  >
-                    pag/gg
-                  </span>
+                    <input
+                      type="checkbox"
+                      checked={analytics.whatIfEnabled}
+                      onChange={(e) =>
+                        updateActiveExam({ whatIfEnabled: e.target.checked })
+                      }
+                      className="w-3.5 h-3.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                    />
+                    <span>Simulazione What-If</span>
+                  </label>
 
-                  <div className="flex items-center gap-1 ml-1">
-                    {quickWhatIfPresets.map((presetVal) => (
-                      <button
-                        key={presetVal}
-                        type="button"
-                        onClick={() =>
-                          updateActiveExam({ whatIfPace: presetVal })
-                        }
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${
-                          Number(analytics.whatIfPace) === presetVal
-                            ? isDark
-                              ? 'bg-amber-900/80 text-amber-200 border border-amber-700'
-                              : 'bg-amber-100 text-amber-900 border border-amber-300'
-                            : isDark
-                            ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                            : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                  {analytics.whatIfEnabled && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`text-[11px] font-medium ${
+                          isDark ? 'text-slate-400' : 'text-slate-500'
                         }`}
                       >
-                        {presetVal}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+                        Ritmo:
+                      </span>
+                      <input
+                        type="number"
+                        min="0.5"
+                        max="500"
+                        step="0.5"
+                        value={activeExam.whatIfPace ?? 20}
+                        onChange={(e) =>
+                          updateActiveExam({
+                            whatIfPace: Math.max(
+                              0.5,
+                              Number(e.target.value) || 0.5
+                            ),
+                          })
+                        }
+                        className={`w-16 rounded-lg border px-2 py-0.5 text-xs font-bold ${inputSurfaceClass}`}
+                      />
+                      <span
+                        className={`text-[11px] font-semibold ${
+                          isDark ? 'text-slate-400' : 'text-slate-500'
+                        }`}
+                      >
+                        pag/gg
+                      </span>
 
-            {analytics.whatIfEnabled && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-                {analytics.remainingPages === 0 ? (
-                  <span
-                    className={
-                      isDark
-                        ? 'text-emerald-300 font-medium'
-                        : 'text-emerald-800 font-medium'
-                    }
-                  >
-                    Hai già completato tutte le pagine del programma.
-                  </span>
-                ) : analytics.whatIfFinishDate ? (
-                  <>
-                    <div
-                      className={isDark ? 'text-slate-300' : 'text-slate-700'}
-                    >
-                      A{' '}
-                      <strong
-                        className={
-                          isDark ? 'text-amber-300' : 'text-amber-800'
-                        }
-                      >
-                        {analytics.whatIfPace} pag/gg
-                      </strong>{' '}
-                      finisci la prima lettura il{' '}
-                      <strong
-                        className={
-                          isDark ? 'text-slate-100' : 'text-slate-900'
-                        }
-                      >
-                        {formatShortDate(analytics.whatIfFinishDate)}
-                      </strong>{' '}
-                      (termine previsto:{' '}
-                      <strong>
-                        {formatShortDate(analytics.studyDeadline)}
-                      </strong>
-                      ).
+                      <div className="flex items-center gap-1 ml-1">
+                        {quickWhatIfPresets.map((presetVal) => (
+                          <button
+                            key={presetVal}
+                            type="button"
+                            onClick={() =>
+                              updateActiveExam({ whatIfPace: presetVal })
+                            }
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                              Number(analytics.whatIfPace) === presetVal
+                                ? isDark
+                                  ? 'bg-amber-900/80 text-amber-200 border border-amber-700'
+                                  : 'bg-amber-100 text-amber-900 border border-amber-300'
+                                : isDark
+                                ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {presetVal}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                        analytics.whatIfVerdict === 'on_time'
-                          ? isDark
-                            ? 'bg-emerald-950/80 text-emerald-300 border-emerald-800'
-                            : 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                          : analytics.whatIfVerdict === 'tight'
-                          ? isDark
-                            ? 'bg-amber-950/80 text-amber-300 border-amber-800'
-                            : 'bg-amber-100 text-amber-800 border-amber-200'
-                          : isDark
-                          ? 'bg-rose-950/80 text-rose-300 border-rose-800'
-                          : 'bg-rose-100 text-rose-700 border-rose-200'
-                      }`}
-                    >
-                      {analytics.whatIfDeltaDaysVsDeadline > 0
-                        ? `${analytics.whatIfDeltaDaysVsDeadline} gg in anticipo`
-                        : analytics.whatIfDeltaDaysVsDeadline === 0
-                        ? 'Esattamente in tempo'
-                        : `${Math.abs(
-                            analytics.whatIfDeltaDaysVsDeadline
-                          )} gg oltre scadenza`}
-                    </span>
-                  </>
-                ) : (
-                  <span
-                    className={
-                      isDark
-                        ? 'text-rose-300 font-medium'
-                        : 'text-rose-700 font-medium'
-                    }
-                  >
-                    Con questo ritmo non completi le pagine entro l&apos;orizzonte
-                    simulato.
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div
-            className={`${
-              isNarrow ? 'h-[220px] sm:h-[235px]' : 'h-[220px] sm:h-[260px] md:h-[285px]'
-            } w-full`}
-          >
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart
-                data={analytics.chartData}
-                margin={{ top: 16, right: 12, left: -16, bottom: 4 }}
-              >
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke={chartGridStroke}
-                />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fontSize: 11, fill: chartTickFill }}
-                  tickLine={false}
-                  axisLine={{ stroke: chartAxisStroke }}
-                  minTickGap={22}
-                />
-                <YAxis
-                  domain={[0, analytics.totalPages]}
-                  tick={{ fontSize: 11, fill: chartTickFill }}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: isDark ? '#020617' : '#0f172a',
-                    border: isDark ? '1px solid #1e293b' : 'none',
-                    borderRadius: '12px',
-                    color: '#f8fafc',
-                    fontSize: '12px',
-                    boxShadow: '0 10px 15px -3px rgba(0,0,0,0.35)',
-                  }}
-                  labelStyle={{
-                    fontWeight: 700,
-                    marginBottom: '4px',
-                    color: '#e2e8f0',
-                  }}
-                  formatter={(value, name) => {
-                    const labels = {
-                      ideale: 'Ideale rimanenti',
-                      reale: 'Reale rimanenti',
-                      proiezione: 'Proiezione stimata',
-                      whatIf: `What-If (${analytics.whatIfPace} pag/gg)`,
-                    };
-                    return [`${value} pag`, labels[name] || name];
-                  }}
-                />
-
-                <ReferenceLine
-                  x={analytics.todayShort}
-                  stroke="#6366f1"
-                  strokeDasharray="4 4"
-                  label={{
-                    value: 'Oggi',
-                    position: 'top',
-                    fill: isDark ? '#818cf8' : '#4f46e5',
-                    fontSize: 11,
-                    fontWeight: 700,
-                  }}
-                />
-
-                {analytics.reviewShort && (
-                  <ReferenceLine
-                    x={analytics.reviewShort}
-                    stroke="#f59e0b"
-                    strokeDasharray="4 4"
-                    label={{
-                      value: 'Ripasso',
-                      position: 'top',
-                      fill: isDark ? '#fbbf24' : '#d97706',
-                      fontSize: 11,
-                      fontWeight: 700,
-                    }}
-                  />
-                )}
-
-                <Line
-                  type="monotone"
-                  dataKey="ideale"
-                  stroke={isDark ? '#94a3b8' : '#64748b'}
-                  strokeWidth={2}
-                  strokeDasharray="6 4"
-                  dot={false}
-                  activeDot={{ r: 4 }}
-                />
-
-                <Line
-                  type="monotone"
-                  dataKey="reale"
-                  stroke={statusStyles.lineColor}
-                  strokeWidth={3}
-                  dot={{ r: 3, fill: statusStyles.lineColor }}
-                  activeDot={{ r: 6 }}
-                  connectNulls={false}
-                />
-
-                <Line
-                  type="monotone"
-                  dataKey="proiezione"
-                  stroke={isDark ? '#818cf8' : '#6366f1'}
-                  strokeWidth={2.5}
-                  strokeDasharray="2 5"
-                  dot={false}
-                  connectNulls={false}
-                />
+                  )}
+                </div>
 
                 {analytics.whatIfEnabled && (
-                  <Line
-                    type="monotone"
-                    dataKey="whatIf"
-                    stroke="#f59e0b"
-                    strokeWidth={2.5}
-                    strokeDasharray="5 3"
-                    dot={false}
-                    connectNulls={false}
-                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
+                    {analytics.remainingPages === 0 ? (
+                      <span
+                        className={
+                          isDark
+                            ? 'text-emerald-300 font-medium'
+                            : 'text-emerald-800 font-medium'
+                        }
+                      >
+                        Hai già completato tutte le pagine del programma.
+                      </span>
+                    ) : analytics.whatIfFinishDate ? (
+                      <>
+                        <div
+                          className={
+                            isDark ? 'text-slate-300' : 'text-slate-700'
+                          }
+                        >
+                          A{' '}
+                          <strong
+                            className={
+                              isDark ? 'text-amber-300' : 'text-amber-800'
+                            }
+                          >
+                            {analytics.whatIfPace} pag/gg
+                          </strong>{' '}
+                          finisci il{' '}
+                          <strong
+                            className={
+                              isDark ? 'text-slate-100' : 'text-slate-900'
+                            }
+                          >
+                            {formatShortDate(analytics.whatIfFinishDate)}
+                          </strong>{' '}
+                          (scadenza:{' '}
+                          <strong>
+                            {formatShortDate(analytics.studyDeadline)}
+                          </strong>
+                          ).
+                        </div>
+
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                            analytics.whatIfVerdict === 'on_time'
+                              ? isDark
+                                ? 'bg-emerald-950/80 text-emerald-300 border-emerald-800'
+                                : 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                              : analytics.whatIfVerdict === 'tight'
+                              ? isDark
+                                ? 'bg-amber-950/80 text-amber-300 border-amber-800'
+                                : 'bg-amber-100 text-amber-800 border-amber-200'
+                              : isDark
+                              ? 'bg-rose-950/80 text-rose-300 border-rose-800'
+                              : 'bg-rose-100 text-rose-700 border-rose-200'
+                          }`}
+                        >
+                          {analytics.whatIfDeltaDaysVsDeadline > 0
+                            ? `${analytics.whatIfDeltaDaysVsDeadline} gg in anticipo`
+                            : analytics.whatIfDeltaDaysVsDeadline === 0
+                            ? 'Esattamente in tempo'
+                            : `${Math.abs(
+                                analytics.whatIfDeltaDaysVsDeadline
+                              )} gg oltre scadenza`}
+                        </span>
+                      </>
+                    ) : (
+                      <span
+                        className={
+                          isDark
+                            ? 'text-rose-300 font-medium'
+                            : 'text-rose-700 font-medium'
+                        }
+                      >
+                        Con questo ritmo non completi le pagine entro l&apos;orizzonte
+                        simulato.
+                      </span>
+                    )}
+                  </div>
                 )}
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
+              </div>
+
+              <div
+                className={`${
+                  isNarrow
+                    ? 'h-[195px] sm:h-[210px]'
+                    : 'h-[200px] sm:h-[230px] md:h-[245px]'
+                } w-full`}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={analytics.chartData}
+                    margin={{ top: 14, right: 10, left: -18, bottom: 2 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke={chartGridStroke}
+                    />
+                    <XAxis
+                      dataKey="date"
+                      tick={{ fontSize: 11, fill: chartTickFill }}
+                      tickLine={false}
+                      axisLine={{ stroke: chartAxisStroke }}
+                      minTickGap={22}
+                    />
+                    <YAxis
+                      domain={[0, analytics.totalPages]}
+                      tick={{ fontSize: 11, fill: chartTickFill }}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: isDark ? '#020617' : '#0f172a',
+                        border: isDark ? '1px solid #1e293b' : 'none',
+                        borderRadius: '12px',
+                        color: '#f8fafc',
+                        fontSize: '12px',
+                        boxShadow: '0 10px 15px -3px rgba(0,0,0,0.35)',
+                      }}
+                      labelStyle={{
+                        fontWeight: 700,
+                        marginBottom: '4px',
+                        color: '#e2e8f0',
+                      }}
+                      formatter={(value, name) => {
+                        const labels = {
+                          ideale: 'Ideale rimanenti',
+                          reale: 'Reale rimanenti',
+                          proiezione: 'Proiezione stimata',
+                          whatIf: `What-If (${analytics.whatIfPace} pag/gg)`,
+                        };
+                        return [`${value} pag`, labels[name] || name];
+                      }}
+                    />
+
+                    <ReferenceLine
+                      x={analytics.todayShort}
+                      stroke="#6366f1"
+                      strokeDasharray="4 4"
+                      label={{
+                        value: 'Oggi',
+                        position: 'top',
+                        fill: isDark ? '#818cf8' : '#4f46e5',
+                        fontSize: 11,
+                        fontWeight: 700,
+                      }}
+                    />
+
+                    {analytics.reviewShort && (
+                      <ReferenceLine
+                        x={analytics.reviewShort}
+                        stroke="#f59e0b"
+                        strokeDasharray="4 4"
+                        label={{
+                          value: 'Ripasso',
+                          position: 'top',
+                          fill: isDark ? '#fbbf24' : '#d97706',
+                          fontSize: 11,
+                          fontWeight: 700,
+                        }}
+                      />
+                    )}
+
+                    <Line
+                      type="monotone"
+                      dataKey="ideale"
+                      stroke={isDark ? '#94a3b8' : '#64748b'}
+                      strokeWidth={2}
+                      strokeDasharray="6 4"
+                      dot={false}
+                      activeDot={{ r: 4 }}
+                    />
+
+                    <Line
+                      type="monotone"
+                      dataKey="reale"
+                      stroke={statusStyles.lineColor}
+                      strokeWidth={3}
+                      dot={{ r: 3, fill: statusStyles.lineColor }}
+                      activeDot={{ r: 6 }}
+                      connectNulls={false}
+                    />
+
+                    <Line
+                      type="monotone"
+                      dataKey="proiezione"
+                      stroke={isDark ? '#818cf8' : '#6366f1'}
+                      strokeWidth={2.5}
+                      strokeDasharray="2 5"
+                      dot={false}
+                      connectNulls={false}
+                    />
+
+                    {analytics.whatIfEnabled && (
+                      <Line
+                        type="monotone"
+                        dataKey="whatIf"
+                        stroke="#f59e0b"
+                        strokeWidth={2.5}
+                        strokeDasharray="5 3"
+                        dot={false}
+                        connectNulls={false}
+                      />
+                    )}
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </>
+          )}
         </section>
       );
     } else if (sectionId === 'spaced_repetition') {
       sectionContent = (
         <section
-          className={`rounded-2xl border p-4 sm:p-5 shadow-sm space-y-4 ${cardSurfaceClass}`}
+          className={`rounded-2xl border shadow-sm transition-all ${cardSurfaceClass} ${
+            isCollapsed ? 'px-3.5 py-2.5 sm:px-4 sm:py-3' : 'p-3.5 sm:p-4 space-y-3.5'
+          }`}
         >
           <div
-            className={`flex flex-wrap items-start justify-between gap-2.5 sm:gap-3 pb-3 border-b ${
-              isDark ? 'border-slate-800' : 'border-slate-100'
+            onClick={() => toggleSectionCollapsed('spaced_repetition')}
+            className={`flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none ${
+              isCollapsed
+                ? ''
+                : `pb-2.5 border-b ${
+                    isDark ? 'border-slate-800' : 'border-slate-100'
+                  }`
             }`}
           >
-            <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <div
-                className={`p-2 rounded-xl mt-0.5 shrink-0 ${indigoPillClass}`}
-              >
-                <Repeat className="w-4 h-4" />
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              {collapseToggleBtn}
+              <div className={`p-1.5 rounded-xl shrink-0 ${indigoPillClass}`}>
+                <Repeat className="w-3.5 h-3.5" />
               </div>
-              <div className="min-w-0">
-                <h3
-                  className={`text-base sm:text-lg font-bold ${
-                    isDark ? 'text-slate-100' : 'text-slate-900'
-                  }`}
-                >
-                  Spaced Repetition &amp; Piano Ripassi
-                </h3>
-                <p
-                  className={`text-xs ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Intervalli adattivi automatici (1g → 3g → 7g → 14g → 30g+)
-                </p>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3
+                    className={`text-sm sm:text-base font-bold truncate ${
+                      isDark ? 'text-slate-100' : 'text-slate-900'
+                    }`}
+                  >
+                    Spaced Repetition &amp; Ripassi
+                  </h3>
+                  {isCollapsed && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                        srAnalytics.dueTotalCount > 0
+                          ? isDark
+                            ? 'bg-amber-950/60 text-amber-300 border-amber-800/70'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                          : isDark
+                          ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      }`}
+                    >
+                      Oggi: {srAnalytics.dueTotalCount} · Tot:{' '}
+                      {srAnalytics.totalTopics}
+                    </span>
+                  )}
+                </div>
+                {!isCollapsed && (
+                  <p
+                    className={`text-[11px] ${
+                      isDark ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
+                    Intervalli adattivi automatici (1g → 3g → 7g → 14g → 30g+)
+                  </p>
+                )}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`px-2.5 py-1 rounded-xl text-xs font-bold border ${
-                  srAnalytics.dueTotalCount > 0
-                    ? isDark
-                      ? 'bg-amber-950/60 text-amber-300 border-amber-800/70'
-                      : 'bg-amber-50 text-amber-800 border-amber-200'
-                    : isDark
-                    ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70'
-                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                }`}
-              >
-                Oggi: {srAnalytics.dueTotalCount}
-              </span>
-              <span
-                className={`px-2.5 py-1 rounded-xl text-xs font-semibold border ${
-                  isDark
-                    ? 'bg-slate-800 text-slate-300 border-slate-700'
-                    : 'bg-slate-100 text-slate-700 border-slate-200'
-                }`}
-              >
-                7gg: {srAnalytics.next7DaysCount}
-              </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!isCollapsed && (
+                <>
+                  <span
+                    className={`px-2 py-0.5 rounded-xl text-xs font-bold border ${
+                      srAnalytics.dueTotalCount > 0
+                        ? isDark
+                          ? 'bg-amber-950/60 text-amber-300 border-amber-800/70'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                        : isDark
+                        ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}
+                  >
+                    Oggi: {srAnalytics.dueTotalCount}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-xl text-xs font-semibold border ${
+                      isDark
+                        ? 'bg-slate-800 text-slate-300 border-slate-700'
+                        : 'bg-slate-100 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    7gg: {srAnalytics.next7DaysCount}
+                  </span>
+                </>
+              )}
               {orderControls}
             </div>
           </div>
 
-          <div
-            className={`rounded-xl border p-3.5 ${
-              isDark
-                ? 'bg-slate-800/45 border-slate-800'
-                : 'bg-slate-50/70 border-slate-200/80'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-              <span
-                className={`text-xs font-bold uppercase tracking-wider ${
-                  isDark ? 'text-slate-300' : 'text-slate-600'
-                }`}
-              >
-                Carico Ripassi Programmati (14 Giorni)
-              </span>
+          {!isCollapsed && (
+            <>
               <div
-                className={`flex items-center gap-3 text-[11px] font-medium ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />
-                  Oggi / Scaduti
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500" />
-                  In programma
-                </span>
-              </div>
-            </div>
-
-            <div className="h-[145px] sm:h-[155px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart
-                  data={srAnalytics.forecastChart}
-                  margin={{ top: 12, right: 10, left: -24, bottom: 0 }}
-                >
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    vertical={false}
-                    stroke={chartGridStroke}
-                  />
-                  <XAxis
-                    dataKey="date"
-                    tick={{ fontSize: 11, fill: chartTickFill }}
-                    tickLine={false}
-                    axisLine={{ stroke: chartAxisStroke }}
-                    minTickGap={14}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: chartTickFill }}
-                    tickLine={false}
-                    axisLine={false}
-                  />
-                  <Tooltip
-                    cursor={{
-                      fill: isDark ? '#1e293b' : '#e2e8f0',
-                      opacity: 0.45,
-                    }}
-                    content={({ active, payload }) => {
-                      if (!active || !payload || !payload.length) return null;
-                      const item = payload[0].payload;
-                      return (
-                        <div
-                          className={`rounded-xl p-3 text-xs shadow-lg max-w-[260px] ${
-                            isDark
-                              ? 'bg-slate-950 text-slate-50 border border-slate-800'
-                              : 'bg-slate-900 text-slate-50'
-                          }`}
-                        >
-                          <div className="font-bold text-slate-200 mb-1">
-                            {item.date} — {item.ripassi}{' '}
-                            {item.ripassi === 1 ? 'argomento' : 'argomenti'}
-                          </div>
-                          {item.topicsList && item.topicsList.length > 0 ? (
-                            <ul className="space-y-0.5 text-[11px] text-slate-300 list-disc pl-3.5">
-                              {item.topicsList.map((title, idx) => (
-                                <li key={idx} className="truncate">
-                                  {title}
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <p className="text-[11px] text-slate-400">
-                              Nessun ripasso previsto in questa data.
-                            </p>
-                          )}
-                        </div>
-                      );
-                    }}
-                  />
-
-                  {srAnalytics.examShort && (
-                    <ReferenceLine
-                      x={srAnalytics.examShort}
-                      stroke="#e11d48"
-                      strokeDasharray="4 4"
-                      label={{
-                        value: 'Appello',
-                        position: 'top',
-                        fill: isDark ? '#fb7185' : '#e11d48',
-                        fontSize: 10,
-                        fontWeight: 700,
-                      }}
-                    />
-                  )}
-
-                  <Bar dataKey="ripassi" radius={[6, 6, 0, 0]} maxBarSize={26}>
-                    {srAnalytics.forecastChart.map((entry, idx) => (
-                      <Cell
-                        key={`cell-${idx}`}
-                        fill={
-                          entry.isToday
-                            ? '#f59e0b'
-                            : isDark
-                            ? '#818cf8'
-                            : '#6366f1'
-                        }
-                      />
-                    ))}
-                  </Bar>
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          <form
-            onSubmit={handleAddSrTopic}
-            className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
-          >
-            <div className="sm:col-span-5">
-              <label
-                className={`block text-[11px] font-semibold mb-1 ${
-                  isDark ? 'text-slate-300' : 'text-slate-600'
-                }`}
-              >
-                Argomento / Capitolo studiato
-              </label>
-              <input
-                type="text"
-                placeholder="Es. Ciclo dell'urea, Enzimi epatici..."
-                value={srTitleInput}
-                onChange={(e) => setSrTitleInput(e.target.value)}
-                required
-                className={`w-full rounded-xl border px-3 py-2 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
-              />
-            </div>
-            <div className="grid grid-cols-2 sm:contents gap-2.5">
-              <div className="sm:col-span-2">
-                <label
-                  className={`block text-[11px] font-semibold mb-1 ${
-                    isDark ? 'text-slate-300' : 'text-slate-600'
-                  }`}
-                >
-                  Rif. Pagine
-                </label>
-                <input
-                  type="text"
-                  placeholder="pp. 45-62"
-                  value={srPagesInput}
-                  onChange={(e) => setSrPagesInput(e.target.value)}
-                  className={`w-full rounded-xl border px-3 py-2 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
-                />
-              </div>
-              <div className="sm:col-span-3">
-                <label
-                  className={`block text-[11px] font-semibold mb-1 ${
-                    isDark ? 'text-slate-300' : 'text-slate-600'
-                  }`}
-                >
-                  Studiato il
-                </label>
-                <input
-                  type="date"
-                  value={srStudyDateInput}
-                  onChange={(e) => setSrStudyDateInput(e.target.value)}
-                  className={`w-full rounded-xl border px-3 py-2 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
-                />
-              </div>
-            </div>
-            <div className="sm:col-span-2">
-              <button
-                type="submit"
-                className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                Aggiungi
-              </button>
-            </div>
-          </form>
-
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                className={`inline-flex rounded-xl p-1 ${
-                  isDark ? 'bg-slate-800' : 'bg-slate-100'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setSrFilter('due')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    srFilter === 'due'
-                      ? srAnalytics.dueTotalCount > 0
-                        ? isDark
-                          ? 'bg-slate-900 text-amber-400 shadow-sm'
-                          : 'bg-white text-amber-700 shadow-sm'
-                        : isDark
-                        ? 'bg-slate-900 text-emerald-400 shadow-sm'
-                        : 'bg-white text-emerald-700 shadow-sm'
-                      : isDark
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Oggi ({srAnalytics.dueTotalCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSrFilter('upcoming')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    srFilter === 'upcoming'
-                      ? isDark
-                        ? 'bg-slate-900 text-indigo-400 shadow-sm'
-                        : 'bg-white text-indigo-600 shadow-sm'
-                      : isDark
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Prossimi (
-                  {srAnalytics.totalTopics - srAnalytics.dueTotalCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSrFilter('all')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    srFilter === 'all'
-                      ? isDark
-                        ? 'bg-slate-900 text-slate-100 shadow-sm'
-                        : 'bg-white text-slate-900 shadow-sm'
-                      : isDark
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Tutti ({srAnalytics.totalTopics})
-                </button>
-              </div>
-              <span
-                className={`text-[11px] ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                Valuta la difficoltà dopo il ripasso per ricalcolare il
-                prossimo intervallo
-              </span>
-            </div>
-
-            {filteredSrTopics.length === 0 ? (
-              <div
-                className={`rounded-xl border border-dashed p-5 text-center text-xs ${
+                className={`rounded-xl border p-3 ${
                   isDark
-                    ? 'border-slate-800 text-slate-400 bg-slate-800/30'
-                    : 'border-slate-200 text-slate-500 bg-slate-50/40'
+                    ? 'bg-slate-800/45 border-slate-800'
+                    : 'bg-slate-50/70 border-slate-200/80'
                 }`}
               >
-                {srAnalytics.totalTopics === 0
-                  ? 'Nessun argomento in Spaced Repetition. Aggiungi i capitoli studiati sopra per pianificare i ripassi!'
-                  : srFilter === 'due'
-                  ? 'Nessun ripasso in scadenza oggi! Ottimo lavoro.'
-                  : 'Nessun argomento in questa vista.'}
-              </div>
-            ) : (
-              <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-0.5">
-                {filteredSrTopics.map((topic) => {
-                  const previewHard =
-                    topic.repetitions <= 1
-                      ? 1
-                      : Math.max(1, Math.round(topic.intervalDays * 0.6));
-                  const previewGood =
-                    topic.repetitions === 0
-                      ? 1
-                      : topic.repetitions === 1
-                      ? 3
-                      : topic.repetitions === 2
-                      ? 7
-                      : Math.round(topic.intervalDays * topic.easeFactor);
-                  const previewEasy =
-                    topic.repetitions === 0
-                      ? 3
-                      : topic.repetitions === 1
-                      ? 6
-                      : Math.round(topic.intervalDays * topic.easeFactor * 1.3);
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <span
+                    className={`text-[11px] font-bold uppercase tracking-wider ${
+                      isDark ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
+                    Carico Ripassi (14 Giorni)
+                  </span>
+                  <div
+                    className={`flex items-center gap-3 text-[11px] font-medium ${
+                      isDark ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-sm bg-amber-500" />
+                      Oggi / Scaduti
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-sm bg-indigo-500" />
+                      In programma
+                    </span>
+                  </div>
+                </div>
 
-                  return (
-                    <div
-                      key={topic.id}
-                      className={`rounded-xl border p-3 transition flex flex-col md:flex-row md:items-center justify-between gap-3 ${
-                        topic.isOverdue
-                          ? isDark
-                            ? 'bg-rose-950/35 border-rose-800/60'
-                            : 'bg-rose-50/50 border-rose-200'
-                          : topic.isDueToday
-                          ? isDark
-                            ? 'bg-amber-950/35 border-amber-800/60'
-                            : 'bg-amber-50/50 border-amber-200'
-                          : isDark
-                          ? 'bg-slate-800/50 border-slate-700/80 hover:border-slate-600'
-                          : 'bg-white border-slate-200 hover:border-slate-300'
+                <div className="h-[125px] sm:h-[135px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart
+                      data={srAnalytics.forecastChart}
+                      margin={{ top: 10, right: 8, left: -26, bottom: 0 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        vertical={false}
+                        stroke={chartGridStroke}
+                      />
+                      <XAxis
+                        dataKey="date"
+                        tick={{ fontSize: 10, fill: chartTickFill }}
+                        tickLine={false}
+                        axisLine={{ stroke: chartAxisStroke }}
+                        minTickGap={14}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        tick={{ fontSize: 10, fill: chartTickFill }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <Tooltip
+                        cursor={{
+                          fill: isDark ? '#1e293b' : '#e2e8f0',
+                          opacity: 0.45,
+                        }}
+                        content={({ active, payload }) => {
+                          if (!active || !payload || !payload.length)
+                            return null;
+                          const item = payload[0].payload;
+                          return (
+                            <div
+                              className={`rounded-xl p-2.5 text-xs shadow-lg max-w-[260px] ${
+                                isDark
+                                  ? 'bg-slate-950 text-slate-50 border border-slate-800'
+                                  : 'bg-slate-900 text-slate-50'
+                              }`}
+                            >
+                              <div className="font-bold text-slate-200 mb-1">
+                                {item.date} — {item.ripassi}{' '}
+                                {item.ripassi === 1 ? 'argomento' : 'argomenti'}
+                              </div>
+                              {item.topicsList && item.topicsList.length > 0 ? (
+                                <ul className="space-y-0.5 text-[11px] text-slate-300 list-disc pl-3.5">
+                                  {item.topicsList.map((title, idx) => (
+                                    <li key={idx} className="truncate">
+                                      {title}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                <p className="text-[11px] text-slate-400">
+                                  Nessun ripasso previsto in questa data.
+                                </p>
+                              )}
+                            </div>
+                          );
+                        }}
+                      />
+
+                      {srAnalytics.examShort && (
+                        <ReferenceLine
+                          x={srAnalytics.examShort}
+                          stroke="#e11d48"
+                          strokeDasharray="4 4"
+                          label={{
+                            value: 'Appello',
+                            position: 'top',
+                            fill: isDark ? '#fb7185' : '#e11d48',
+                            fontSize: 10,
+                            fontWeight: 700,
+                          }}
+                        />
+                      )}
+
+                      <Bar
+                        dataKey="ripassi"
+                        radius={[5, 5, 0, 0]}
+                        maxBarSize={24}
+                      >
+                        {srAnalytics.forecastChart.map((entry, idx) => (
+                          <Cell
+                            key={`cell-${idx}`}
+                            fill={
+                              entry.isToday
+                                ? '#f59e0b'
+                                : isDark
+                                ? '#818cf8'
+                                : '#6366f1'
+                            }
+                          />
+                        ))}
+                      </Bar>
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <form
+                onSubmit={handleAddSrTopic}
+                className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
+              >
+                <div className="sm:col-span-5">
+                  <label
+                    className={`block text-[11px] font-semibold mb-1 ${
+                      isDark ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
+                    Argomento / Capitolo studiato
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Es. Ciclo dell'urea, Enzimi epatici..."
+                    value={srTitleInput}
+                    onChange={(e) => setSrTitleInput(e.target.value)}
+                    required
+                    className={`w-full rounded-xl border px-3 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                  />
+                </div>
+                <div className="grid grid-cols-2 sm:contents gap-2">
+                  <div className="sm:col-span-2">
+                    <label
+                      className={`block text-[11px] font-semibold mb-1 ${
+                        isDark ? 'text-slate-300' : 'text-slate-600'
                       }`}
                     >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`text-sm font-bold break-words ${
-                              isDark ? 'text-slate-100' : 'text-slate-900'
-                            }`}
-                          >
-                            {topic.title}
-                          </span>
-                          {topic.pagesRef && (
-                            <span
-                              className={`text-[11px] font-medium px-2 py-0.5 rounded-md ${
-                                isDark
-                                  ? 'bg-slate-800 text-slate-300'
-                                  : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              {topic.pagesRef}
-                            </span>
-                          )}
-                          {topic.isOverdue && (
-                            <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                isDark
-                                  ? 'bg-rose-900/70 text-rose-200'
-                                  : 'bg-rose-100 text-rose-700'
-                              }`}
-                            >
-                              Scaduto da {Math.abs(topic.deltaDays)}g
-                            </span>
-                          )}
-                          {topic.isDueToday && (
-                            <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                isDark
-                                  ? 'bg-amber-900/70 text-amber-200'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
-                            >
-                              Oggi
-                            </span>
-                          )}
-                          {!topic.isDue && (
-                            <span
-                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${indigoPillClass}`}
-                            >
-                              Tra {topic.deltaDays}g (
-                              {formatShortDate(topic.nextReviewDate)})
-                            </span>
-                          )}
-                          {topic.isAfterExam && (
-                            <span
-                              className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
-                                isDark
-                                  ? 'bg-slate-700 text-slate-300'
-                                  : 'bg-slate-200 text-slate-700'
-                              }`}
-                              title="Questo ripasso cade dopo la data dell'appello"
-                            >
-                              Post-appello
-                            </span>
-                          )}
-                        </div>
-                        <div
-                          className={`text-[11px] flex flex-wrap items-center gap-x-3 gap-y-0.5 ${
-                            isDark ? 'text-slate-400' : 'text-slate-500'
-                          }`}
-                        >
-                          <span>
-                            Ripassi completati:{' '}
-                            <strong
-                              className={
-                                isDark ? 'text-slate-200' : 'text-slate-700'
-                              }
-                            >
-                              {topic.repetitions}
-                            </strong>
-                          </span>
-                          <span>
-                            Intervallo attuale:{' '}
-                            <strong
-                              className={
-                                isDark ? 'text-slate-200' : 'text-slate-700'
-                              }
-                            >
-                              {topic.intervalDays}g
-                            </strong>
-                          </span>
-                        </div>
-                      </div>
+                      Rif. Pagine
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="pp. 45-62"
+                      value={srPagesInput}
+                      onChange={(e) => setSrPagesInput(e.target.value)}
+                      className={`w-full rounded-xl border px-3 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label
+                      className={`block text-[11px] font-semibold mb-1 ${
+                        isDark ? 'text-slate-300' : 'text-slate-600'
+                      }`}
+                    >
+                      Studiato il
+                    </label>
+                    <input
+                      type="date"
+                      value={srStudyDateInput}
+                      onChange={(e) => setSrStudyDateInput(e.target.value)}
+                      className={`w-full rounded-xl border px-3 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                    />
+                  </div>
+                </div>
+                <div className="sm:col-span-2">
+                  <button
+                    type="submit"
+                    className="w-full min-h-[36px] inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Aggiungi
+                  </button>
+                </div>
+              </form>
 
-                      <div className="grid grid-cols-4 sm:flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleReviewSrTopic(topic.id, 'hard')}
-                          className={`px-2 sm:px-2.5 py-2 sm:py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer text-center ${
-                            isDark
-                              ? 'bg-rose-950/70 hover:bg-rose-900/80 text-rose-200 border-rose-800/70'
-                              : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    className={`inline-flex rounded-xl p-1 ${
+                      isDark ? 'bg-slate-800' : 'bg-slate-100'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSrFilter('due')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        srFilter === 'due'
+                          ? srAnalytics.dueTotalCount > 0
+                            ? isDark
+                              ? 'bg-slate-900 text-amber-400 shadow-sm'
+                              : 'bg-white text-amber-700 shadow-sm'
+                            : isDark
+                            ? 'bg-slate-900 text-emerald-400 shadow-sm'
+                            : 'bg-white text-emerald-700 shadow-sm'
+                          : isDark
+                          ? 'text-slate-400 hover:text-slate-200'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Oggi ({srAnalytics.dueTotalCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSrFilter('upcoming')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        srFilter === 'upcoming'
+                          ? isDark
+                            ? 'bg-slate-900 text-indigo-400 shadow-sm'
+                            : 'bg-white text-indigo-600 shadow-sm'
+                          : isDark
+                          ? 'text-slate-400 hover:text-slate-200'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Prossimi (
+                      {srAnalytics.totalTopics - srAnalytics.dueTotalCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSrFilter('all')}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        srFilter === 'all'
+                          ? isDark
+                            ? 'bg-slate-900 text-slate-100 shadow-sm'
+                            : 'bg-white text-slate-900 shadow-sm'
+                          : isDark
+                          ? 'text-slate-400 hover:text-slate-200'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Tutti ({srAnalytics.totalTopics})
+                    </button>
+                  </div>
+                  <span
+                    className={`text-[11px] ${
+                      isDark ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
+                    Valuta difficoltà per ricalcolare l&apos;intervallo
+                  </span>
+                </div>
+
+                {filteredSrTopics.length === 0 ? (
+                  <div
+                    className={`rounded-xl border border-dashed p-4 text-center text-xs ${
+                      isDark
+                        ? 'border-slate-800 text-slate-400 bg-slate-800/30'
+                        : 'border-slate-200 text-slate-500 bg-slate-50/40'
+                    }`}
+                  >
+                    {srAnalytics.totalTopics === 0
+                      ? 'Nessun argomento in Spaced Repetition. Aggiungi i capitoli studiati sopra per pianificare i ripassi!'
+                      : srFilter === 'due'
+                      ? 'Nessun ripasso in scadenza oggi! Ottimo lavoro.'
+                      : 'Nessun argomento in questa vista.'}
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[280px] overflow-y-auto pr-0.5">
+                    {filteredSrTopics.map((topic) => {
+                      const previewHard =
+                        topic.repetitions <= 1
+                          ? 1
+                          : Math.max(1, Math.round(topic.intervalDays * 0.6));
+                      const previewGood =
+                        topic.repetitions === 0
+                          ? 1
+                          : topic.repetitions === 1
+                          ? 3
+                          : topic.repetitions === 2
+                          ? 7
+                          : Math.round(topic.intervalDays * topic.easeFactor);
+                      const previewEasy =
+                        topic.repetitions === 0
+                          ? 3
+                          : topic.repetitions === 1
+                          ? 6
+                          : Math.round(
+                              topic.intervalDays * topic.easeFactor * 1.3
+                            );
+
+                      return (
+                        <div
+                          key={topic.id}
+                          className={`rounded-xl border p-2.5 transition flex flex-col md:flex-row md:items-center justify-between gap-2.5 ${
+                            topic.isOverdue
+                              ? isDark
+                                ? 'bg-rose-950/35 border-rose-800/60'
+                                : 'bg-rose-50/50 border-rose-200'
+                              : topic.isDueToday
+                              ? isDark
+                                ? 'bg-amber-950/35 border-amber-800/60'
+                                : 'bg-amber-50/50 border-amber-200'
+                              : isDark
+                              ? 'bg-slate-800/50 border-slate-700/80 hover:border-slate-600'
+                              : 'bg-white border-slate-200 hover:border-slate-300'
                           }`}
-                          title="Difficile: accorcia l'intervallo di ripasso"
                         >
-                          Difficile ({previewHard}g)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReviewSrTopic(topic.id, 'good')}
-                          className={`px-2 sm:px-2.5 py-2 sm:py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer text-center ${
-                            isDark
-                              ? 'bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-200 border-emerald-800/70'
-                              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
-                          }`}
-                          title="Buono: avanza al prossimo intervallo standard"
-                        >
-                          Buono ({previewGood}g)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReviewSrTopic(topic.id, 'easy')}
-                          className={`px-2 sm:px-2.5 py-2 sm:py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer text-center ${
-                            isDark
-                              ? 'bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-200 border-indigo-800/70'
-                              : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
-                          }`}
-                          title="Facile: estende l'intervallo di ripasso"
-                        >
-                          Facile ({previewEasy}g)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteSrTopic(topic.id)}
-                          className={`p-2 rounded-lg transition cursor-pointer inline-flex items-center justify-center ${
-                            isDark
-                              ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
-                              : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-                          }`}
-                          title="Elimina argomento"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`text-sm font-bold break-words ${
+                                  isDark ? 'text-slate-100' : 'text-slate-900'
+                                }`}
+                              >
+                                {topic.title}
+                              </span>
+                              {topic.pagesRef && (
+                                <span
+                                  className={`text-[11px] font-medium px-2 py-0.5 rounded-md ${
+                                    isDark
+                                      ? 'bg-slate-800 text-slate-300'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  {topic.pagesRef}
+                                </span>
+                              )}
+                              {topic.isOverdue && (
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                    isDark
+                                      ? 'bg-rose-900/70 text-rose-200'
+                                      : 'bg-rose-100 text-rose-700'
+                                  }`}
+                                >
+                                  Scaduto da {Math.abs(topic.deltaDays)}g
+                                </span>
+                              )}
+                              {topic.isDueToday && (
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                    isDark
+                                      ? 'bg-amber-900/70 text-amber-200'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  Oggi
+                                </span>
+                              )}
+                              {!topic.isDue && (
+                                <span
+                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${indigoPillClass}`}
+                                >
+                                  Tra {topic.deltaDays}g (
+                                  {formatShortDate(topic.nextReviewDate)})
+                                </span>
+                              )}
+                              {topic.isAfterExam && (
+                                <span
+                                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                                    isDark
+                                      ? 'bg-slate-700 text-slate-300'
+                                      : 'bg-slate-200 text-slate-700'
+                                  }`}
+                                  title="Questo ripasso cade dopo la data dell'appello"
+                                >
+                                  Post-appello
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className={`text-[11px] flex flex-wrap items-center gap-x-3 gap-y-0.5 ${
+                                isDark ? 'text-slate-400' : 'text-slate-500'
+                              }`}
+                            >
+                              <span>
+                                Ripassi:{' '}
+                                <strong
+                                  className={
+                                    isDark ? 'text-slate-200' : 'text-slate-700'
+                                  }
+                                >
+                                  {topic.repetitions}
+                                </strong>
+                              </span>
+                              <span>
+                                Intervallo:{' '}
+                                <strong
+                                  className={
+                                    isDark ? 'text-slate-200' : 'text-slate-700'
+                                  }
+                                >
+                                  {topic.intervalDays}g
+                                </strong>
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-4 sm:flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleReviewSrTopic(topic.id, 'hard')
+                              }
+                              className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer text-center ${
+                                isDark
+                                  ? 'bg-rose-950/70 hover:bg-rose-900/80 text-rose-200 border-rose-800/70'
+                                  : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                              }`}
+                              title="Difficile: accorcia l'intervallo di ripasso"
+                            >
+                              Difficile ({previewHard}g)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleReviewSrTopic(topic.id, 'good')
+                              }
+                              className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer text-center ${
+                                isDark
+                                  ? 'bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-200 border-emerald-800/70'
+                                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                              }`}
+                              title="Buono: avanza al prossimo intervallo standard"
+                            >
+                              Buono ({previewGood}g)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleReviewSrTopic(topic.id, 'easy')
+                              }
+                              className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer text-center ${
+                                isDark
+                                  ? 'bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-200 border-indigo-800/70'
+                                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                              }`}
+                              title="Facile: estende l'intervallo di ripasso"
+                            >
+                              Facile ({previewEasy}g)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSrTopic(topic.id)}
+                              className={`p-1.5 rounded-lg transition cursor-pointer inline-flex items-center justify-center ${
+                                isDark
+                                  ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
+                                  : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
+                              }`}
+                              title="Elimina argomento"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          )}
         </section>
       );
     } else if (sectionId === 'progress_log') {
       sectionContent = (
         <section
-          className={`rounded-2xl border p-4 sm:p-5 shadow-sm ${cardSurfaceClass}`}
+          className={`rounded-2xl border shadow-sm transition-all ${cardSurfaceClass} ${
+            isCollapsed ? 'px-3.5 py-2.5 sm:px-4 sm:py-3' : 'p-3.5 sm:p-4 space-y-3.5'
+          }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 mb-4">
-            <div>
-              <h3
-                className={`text-base sm:text-lg font-bold ${
-                  isDark ? 'text-slate-100' : 'text-slate-900'
-                }`}
-              >
-                Aggiornamento Avanzamento
-              </h3>
-              <p
-                className={`text-xs ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                Registra le pagine studiate oggi o in una data specifica
-              </p>
+          <div
+            onClick={() => toggleSectionCollapsed('progress_log')}
+            className="flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none"
+          >
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              {collapseToggleBtn}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3
+                    className={`text-sm sm:text-base font-bold truncate ${
+                      isDark ? 'text-slate-100' : 'text-slate-900'
+                    }`}
+                  >
+                    Aggiornamento Avanzamento
+                  </h3>
+                  {isCollapsed && (
+                    <span
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${indigoPillClass}`}
+                    >
+                      Oggi: +{analytics.todayLoggedPages} pag ·{' '}
+                      {historyRows.length} sessioni
+                    </span>
+                  )}
+                </div>
+                {!isCollapsed && (
+                  <p
+                    className={`text-[11px] ${
+                      isDark ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
+                    Registra le pagine studiate oggi o in una data specifica
+                  </p>
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                className={`inline-flex rounded-xl p-1 ${
-                  isDark ? 'bg-slate-800' : 'bg-slate-100'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setLogMode('daily')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    logMode === 'daily'
-                      ? isDark
-                        ? 'bg-slate-900 text-indigo-400 shadow-sm'
-                        : 'bg-white text-indigo-600 shadow-sm'
-                      : isDark
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!isCollapsed && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className={`inline-flex rounded-xl p-0.5 ${
+                    isDark ? 'bg-slate-800' : 'bg-slate-100'
                   }`}
                 >
-                  Pagine del giorno
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLogMode('cumulative')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    logMode === 'cumulative'
-                      ? isDark
-                        ? 'bg-slate-900 text-indigo-400 shadow-sm'
-                        : 'bg-white text-indigo-600 shadow-sm'
-                      : isDark
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Arrivato a pag. X
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setLogMode('daily')}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      logMode === 'daily'
+                        ? isDark
+                          ? 'bg-slate-900 text-indigo-400 shadow-sm'
+                          : 'bg-white text-indigo-600 shadow-sm'
+                        : isDark
+                        ? 'text-slate-400 hover:text-slate-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Pagine del giorno
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLogMode('cumulative')}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      logMode === 'cumulative'
+                        ? isDark
+                          ? 'bg-slate-900 text-indigo-400 shadow-sm'
+                          : 'bg-white text-indigo-600 shadow-sm'
+                        : isDark
+                        ? 'text-slate-400 hover:text-slate-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Arrivato a pag. X
+                  </button>
+                </div>
+              )}
               {orderControls}
             </div>
           </div>
 
-          <form
-            onSubmit={handleAddLog}
-            className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end mb-6"
-          >
-            <div className="sm:col-span-4">
-              <label
-                className={`block text-xs font-semibold mb-1 ${
-                  isDark ? 'text-slate-300' : 'text-slate-600'
-                }`}
+          {!isCollapsed && (
+            <>
+              <form
+                onSubmit={handleAddLog}
+                className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
               >
-                Data
-              </label>
-              <input
-                type="date"
-                value={logDate}
-                onChange={(e) => setLogDate(e.target.value)}
-                required
-                className={`w-full rounded-xl border px-3 py-2 text-sm ${inputMutedSurfaceClass}`}
-              />
-            </div>
-
-            <div className="sm:col-span-5">
-              <label
-                className={`block text-xs font-semibold mb-1 ${
-                  isDark ? 'text-slate-300' : 'text-slate-600'
-                }`}
-              >
-                {logMode === 'daily'
-                  ? 'Pagine completate nella giornata'
-                  : `Pagina totale raggiunta (su ${analytics.totalPages})`}
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                placeholder={
-                  logMode === 'daily'
-                    ? 'Es. 22'
-                    : `Es. ${Math.min(
-                        analytics.totalPages,
-                        analytics.completedPages + 20
-                      )}`
-                }
-                value={logPagesInput}
-                onChange={(e) => setLogPagesInput(e.target.value)}
-                required
-                className={`w-full rounded-xl border px-3 py-2 text-sm ${inputMutedSurfaceClass}`}
-              />
-            </div>
-
-            <div className="sm:col-span-3">
-              <button
-                type="submit"
-                className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                Registra
-              </button>
-            </div>
-          </form>
-
-          <div
-            className={`border-t pt-4 ${
-              isDark ? 'border-slate-800' : 'border-slate-100'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <h4
-                className={`text-xs font-bold uppercase tracking-wider ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                Storico Sessioni ({historyRows.length})
-              </h4>
-              {historyRows.length > 0 && (
-                <span
-                  className={`text-xs ${
-                    isDark ? 'text-slate-500' : 'text-slate-400'
-                  }`}
-                >
-                  Tocca la matita per correggere
-                </span>
-              )}
-            </div>
-
-            {historyRows.length === 0 ? (
-              <div
-                className={`rounded-xl border border-dashed p-6 text-center text-sm ${
-                  isDark
-                    ? 'border-slate-800 text-slate-400'
-                    : 'border-slate-200 text-slate-500'
-                }`}
-              >
-                Nessuna sessione ancora registrata. Inserisci le prime pagine
-                qui sopra!
-              </div>
-            ) : (
-              <div className="overflow-x-auto max-h-60 overflow-y-auto pr-1">
-                <table className="w-full text-left border-collapse text-sm min-w-[340px]">
-                  <thead>
-                    <tr
-                      className={`border-b text-xs ${
-                        isDark
-                          ? 'border-slate-800 text-slate-400'
-                          : 'border-slate-200 text-slate-500'
-                      }`}
-                    >
-                      <th className="py-2 font-semibold">Data</th>
-                      <th className="py-2 font-semibold">Pagine del giorno</th>
-                      <th className="py-2 font-semibold">Cumulativo</th>
-                      <th className="py-2 font-semibold text-right">Azioni</th>
-                    </tr>
-                  </thead>
-                  <tbody
-                    className={`divide-y ${
-                      isDark ? 'divide-slate-800/80' : 'divide-slate-100'
+                <div className="sm:col-span-4">
+                  <label
+                    className={`block text-[11px] font-semibold mb-1 ${
+                      isDark ? 'text-slate-300' : 'text-slate-600'
                     }`}
                   >
-                    {historyRows.map((row) => (
-                      <tr
-                        key={row.date}
-                        className={`transition ${
-                          isDark
-                            ? 'hover:bg-slate-800/60'
-                            : 'hover:bg-slate-50/80'
+                    Data
+                  </label>
+                  <input
+                    type="date"
+                    value={logDate}
+                    onChange={(e) => setLogDate(e.target.value)}
+                    required
+                    className={`w-full rounded-xl border px-3 py-1.5 text-sm ${inputMutedSurfaceClass}`}
+                  />
+                </div>
+
+                <div className="sm:col-span-5">
+                  <label
+                    className={`block text-[11px] font-semibold mb-1 ${
+                      isDark ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
+                    {logMode === 'daily'
+                      ? 'Pagine completate nella giornata'
+                      : `Pagina totale raggiunta (su ${analytics.totalPages})`}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder={
+                      logMode === 'daily'
+                        ? 'Es. 22'
+                        : `Es. ${Math.min(
+                            analytics.totalPages,
+                            analytics.completedPages + 20
+                          )}`
+                    }
+                    value={logPagesInput}
+                    onChange={(e) => setLogPagesInput(e.target.value)}
+                    required
+                    className={`w-full rounded-xl border px-3 py-1.5 text-sm ${inputMutedSurfaceClass}`}
+                  />
+                </div>
+
+                <div className="sm:col-span-3">
+                  <button
+                    type="submit"
+                    className="w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Registra
+                  </button>
+                </div>
+              </form>
+
+              <div
+                className={`border-t pt-3 ${
+                  isDark ? 'border-slate-800' : 'border-slate-100'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <h4
+                    className={`text-[11px] font-bold uppercase tracking-wider ${
+                      isDark ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
+                    Storico Sessioni ({historyRows.length})
+                  </h4>
+                  {historyRows.length > 0 && (
+                    <span
+                      className={`text-[11px] ${
+                        isDark ? 'text-slate-500' : 'text-slate-400'
+                      }`}
+                    >
+                      Tocca la matita per correggere
+                    </span>
+                  )}
+                </div>
+
+                {historyRows.length === 0 ? (
+                  <div
+                    className={`rounded-xl border border-dashed p-4 text-center text-xs ${
+                      isDark
+                        ? 'border-slate-800 text-slate-400'
+                        : 'border-slate-200 text-slate-500'
+                    }`}
+                  >
+                    Nessuna sessione ancora registrata. Inserisci le prime
+                    pagine qui sopra!
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto max-h-52 overflow-y-auto pr-1">
+                    <table className="w-full text-left border-collapse text-sm min-w-[340px]">
+                      <thead>
+                        <tr
+                          className={`border-b text-xs ${
+                            isDark
+                              ? 'border-slate-800 text-slate-400'
+                              : 'border-slate-200 text-slate-500'
+                          }`}
+                        >
+                          <th className="py-1.5 font-semibold">Data</th>
+                          <th className="py-1.5 font-semibold">
+                            Pagine del giorno
+                          </th>
+                          <th className="py-1.5 font-semibold">Cumulativo</th>
+                          <th className="py-1.5 font-semibold text-right">
+                            Azioni
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody
+                        className={`divide-y ${
+                          isDark ? 'divide-slate-800/80' : 'divide-slate-100'
                         }`}
                       >
-                        <td
-                          className={`py-2.5 font-medium whitespace-nowrap ${
-                            isDark ? 'text-slate-200' : 'text-slate-800'
-                          }`}
-                        >
-                          {formatShortDate(row.date)}{' '}
-                          <span
-                            className={`text-xs font-normal ${
-                              isDark ? 'text-slate-500' : 'text-slate-400'
+                        {historyRows.map((row) => (
+                          <tr
+                            key={row.date}
+                            className={`transition ${
+                              isDark
+                                ? 'hover:bg-slate-800/60'
+                                : 'hover:bg-slate-50/80'
                             }`}
                           >
-                            ({row.weekday})
-                          </span>
-                          {row.isRestDay && (
-                            <span
-                              className={`ml-1.5 text-[10px] px-1.5 py-0.5 rounded font-medium ${
-                                isDark
-                                  ? 'bg-slate-800 text-slate-400'
-                                  : 'bg-slate-100 text-slate-500'
+                            <td
+                              className={`py-2 font-medium whitespace-nowrap ${
+                                isDark ? 'text-slate-200' : 'text-slate-800'
                               }`}
                             >
-                              Pausa
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 whitespace-nowrap">
-                          {editingLogDate === row.date ? (
-                            <input
-                              type="number"
-                              min="0"
-                              value={editingLogPages}
-                              onChange={(e) =>
-                                setEditingLogPages(e.target.value)
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter')
-                                  handleSaveEditedLog(row.date);
-                                if (e.key === 'Escape') setEditingLogDate(null);
-                              }}
-                              className={`w-20 rounded-lg border px-2 py-1 text-sm font-semibold focus:outline-none ${
-                                isDark
-                                  ? 'border-indigo-500 bg-slate-800 text-slate-100'
-                                  : 'border-indigo-400 bg-white text-slate-900'
-                              }`}
-                              autoFocus
-                            />
-                          ) : (
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded-md font-semibold text-xs ${indigoPillClass}`}
-                            >
-                              +{row.pages} pag
-                            </span>
-                          )}
-                        </td>
-                        <td
-                          className={`py-2.5 text-xs whitespace-nowrap ${
-                            isDark ? 'text-slate-400' : 'text-slate-600'
-                          }`}
-                        >
-                          {row.cumulative} / {analytics.totalPages} pag
-                        </td>
-                        <td className="py-2.5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
-                            {editingLogDate === row.date ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => handleSaveEditedLog(row.date)}
-                                  className={`p-2 rounded-lg cursor-pointer ${
+                              {formatShortDate(row.date)}{' '}
+                              <span
+                                className={`text-xs font-normal ${
+                                  isDark ? 'text-slate-500' : 'text-slate-400'
+                                }`}
+                              >
+                                ({row.weekday})
+                              </span>
+                              {row.isRestDay && (
+                                <span
+                                  className={`ml-1.5 text-[10px] px-1.5 py-0.5 rounded font-medium ${
                                     isDark
-                                      ? 'text-emerald-400 hover:bg-emerald-950/70'
-                                      : 'text-emerald-600 hover:bg-emerald-50'
+                                      ? 'bg-slate-800 text-slate-400'
+                                      : 'bg-slate-100 text-slate-500'
                                   }`}
-                                  title="Salva"
                                 >
-                                  <Check className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingLogDate(null)}
-                                  className={`p-2 rounded-lg cursor-pointer ${
-                                    isDark
-                                      ? 'text-slate-400 hover:bg-slate-800'
-                                      : 'text-slate-500 hover:bg-slate-100'
-                                  }`}
-                                  title="Annulla"
-                                >
-                                  <X className="w-4 h-4" />
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingLogDate(row.date);
-                                    setEditingLogPages(String(row.pages));
+                                  Pausa
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2 whitespace-nowrap">
+                              {editingLogDate === row.date ? (
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={editingLogPages}
+                                  onChange={(e) =>
+                                    setEditingLogPages(e.target.value)
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter')
+                                      handleSaveEditedLog(row.date);
+                                    if (e.key === 'Escape')
+                                      setEditingLogDate(null);
                                   }}
-                                  className={`p-2 rounded-lg cursor-pointer ${
+                                  className={`w-20 rounded-lg border px-2 py-1 text-sm font-semibold focus:outline-none ${
                                     isDark
-                                      ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
-                                      : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+                                      ? 'border-indigo-500 bg-slate-800 text-slate-100'
+                                      : 'border-indigo-400 bg-white text-slate-900'
                                   }`}
-                                  title="Modifica pagine"
+                                  autoFocus
+                                />
+                              ) : (
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-md font-semibold text-xs ${indigoPillClass}`}
                                 >
-                                  <Edit3 className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteLog(row.date)}
-                                  className={`p-2 rounded-lg cursor-pointer ${
-                                    isDark
-                                      ? 'text-slate-400 hover:text-rose-400 hover:bg-rose-950/60'
-                                      : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-                                  }`}
-                                  title="Elimina riga"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                                  +{row.pages} pag
+                                </span>
+                              )}
+                            </td>
+                            <td
+                              className={`py-2 text-xs whitespace-nowrap ${
+                                isDark ? 'text-slate-400' : 'text-slate-600'
+                              }`}
+                            >
+                              {row.cumulative} / {analytics.totalPages} pag
+                            </td>
+                            <td className="py-2 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                {editingLogDate === row.date ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleSaveEditedLog(row.date)
+                                      }
+                                      className={`p-1.5 rounded-lg cursor-pointer ${
+                                        isDark
+                                          ? 'text-emerald-400 hover:bg-emerald-950/70'
+                                          : 'text-emerald-600 hover:bg-emerald-50'
+                                      }`}
+                                      title="Salva"
+                                    >
+                                      <Check className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingLogDate(null)}
+                                      className={`p-1.5 rounded-lg cursor-pointer ${
+                                        isDark
+                                          ? 'text-slate-400 hover:bg-slate-800'
+                                          : 'text-slate-500 hover:bg-slate-100'
+                                      }`}
+                                      title="Annulla"
+                                    >
+                                      <X className="w-4 h-4" />
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingLogDate(row.date);
+                                        setEditingLogPages(String(row.pages));
+                                      }}
+                                      className={`p-1.5 rounded-lg cursor-pointer ${
+                                        isDark
+                                          ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                                          : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+                                      }`}
+                                      title="Modifica pagine"
+                                    >
+                                      <Edit3 className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteLog(row.date)}
+                                      className={`p-1.5 rounded-lg cursor-pointer ${
+                                        isDark
+                                          ? 'text-slate-400 hover:text-rose-400 hover:bg-rose-950/60'
+                                          : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
+                                      }`}
+                                      title="Elimina riga"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          )}
         </section>
       );
     } else if (sectionId === 'pomodoro') {
-      const actionIconBtnClass = `h-11 sm:h-10 w-full inline-flex items-center justify-center rounded-xl border transition cursor-pointer ${
+      const actionIconBtnClass = `h-10 sm:h-9 w-full inline-flex items-center justify-center rounded-xl border transition cursor-pointer ${
         isDark
           ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-slate-100'
           : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -4740,873 +4933,945 @@ export default function App() {
 
       sectionContent = (
         <section
-          className={`rounded-2xl border p-4 sm:p-5 shadow-sm space-y-4 ${cardSurfaceClass}`}
+          className={`rounded-2xl border shadow-sm transition-all ${cardSurfaceClass} ${
+            isCollapsed ? 'px-3.5 py-2.5 sm:px-4 sm:py-3' : 'p-3.5 sm:p-4 space-y-3.5'
+          }`}
         >
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Clock
-                  className={`w-4 h-4 shrink-0 ${
-                    pomoPhase === 'study'
-                      ? isDark
-                        ? 'text-indigo-400'
-                        : 'text-indigo-600'
-                      : isDark
-                      ? 'text-emerald-400'
-                      : 'text-emerald-600'
-                  }`}
-                />
-                <h3
-                  className={`text-base font-bold whitespace-nowrap ${
-                    isDark ? 'text-slate-100' : 'text-slate-900'
-                  }`}
-                >
-                  Timer Pomodoro
-                </h3>
-              </div>
-              {orderControls}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={enterZenFullscreen}
-                className={`h-10 sm:h-9 flex-1 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl text-xs font-semibold border transition cursor-pointer whitespace-nowrap ${
-                  isDark
-                    ? 'bg-slate-800 border-slate-700 text-emerald-300 hover:bg-slate-700'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
-                }`}
-                title="Apri sezione Focus Zen isolata a schermo intero"
-              >
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>Sezione Zen</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  getUnlockedAudioContext();
-                  const next = !pomoSound;
-                  setPomoSound(next);
-                  if (next) playPomodoroSound(pomoSoundType, 'study');
-                }}
-                className={`h-10 sm:h-9 w-10 sm:w-9 shrink-0 inline-flex items-center justify-center rounded-xl text-xs transition cursor-pointer ${
-                  pomoSound
-                    ? indigoPillClass
+          <div
+            onClick={() => toggleSectionCollapsed('pomodoro')}
+            className="flex items-center justify-between gap-2 cursor-pointer select-none"
+          >
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              {collapseToggleBtn}
+              <Clock
+                className={`w-4 h-4 shrink-0 ${
+                  pomoPhase === 'study'
+                    ? isDark
+                      ? 'text-indigo-400'
+                      : 'text-indigo-600'
                     : isDark
-                    ? 'bg-slate-800 border border-slate-700 text-slate-500'
-                    : 'bg-slate-50 border border-slate-200 text-slate-400'
+                    ? 'text-emerald-400'
+                    : 'text-emerald-600'
                 }`}
-                title={pomoSound ? 'Suono attivo' : 'Suono disattivato'}
-              >
-                {pomoSound ? (
-                  <Volume2 className="w-4 h-4" />
-                ) : (
-                  <VolumeX className="w-4 h-4" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          <div
-            className={`grid grid-cols-3 gap-1 p-1 rounded-xl ${
-              isDark ? 'bg-slate-800' : 'bg-slate-100'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => handlePomoSwitchPhase('study')}
-              className={`py-2 px-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                pomoPhase === 'study'
-                  ? isDark
-                    ? 'bg-slate-900 text-indigo-400 shadow-sm'
-                    : 'bg-white text-indigo-600 shadow-sm'
-                  : isDark
-                  ? 'text-slate-400 hover:text-slate-200'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Studio
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePomoSwitchPhase('short_break')}
-              className={`py-2 px-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                pomoPhase === 'short_break'
-                  ? isDark
-                    ? 'bg-slate-900 text-emerald-400 shadow-sm'
-                    : 'bg-white text-emerald-600 shadow-sm'
-                  : isDark
-                  ? 'text-slate-400 hover:text-slate-200'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Pausa
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePomoSwitchPhase('long_break')}
-              className={`py-2 px-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                pomoPhase === 'long_break'
-                  ? isDark
-                    ? 'bg-slate-900 text-teal-400 shadow-sm'
-                    : 'bg-white text-teal-700 shadow-sm'
-                  : isDark
-                  ? 'text-slate-400 hover:text-slate-200'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Pausa Lunga
-            </button>
-          </div>
-
-          <div
-            className={`relative overflow-hidden rounded-2xl p-5 text-center border transition-all duration-700 ${
-              pomoPhase === 'study'
-                ? isDark
-                  ? 'bg-gradient-to-br from-indigo-950/70 via-slate-900 to-indigo-950/40 border-indigo-700/60 shadow-[0_0_25px_rgba(99,102,241,0.15)]'
-                  : 'bg-gradient-to-br from-indigo-50/90 via-white to-indigo-50/40 border-indigo-200/80 shadow-[0_10px_25px_rgba(99,102,241,0.08)]'
-                : isDark
-                ? 'bg-gradient-to-br from-emerald-950/70 via-slate-900 to-emerald-950/40 border-emerald-700/60 shadow-[0_0_25px_rgba(16,185,129,0.15)]'
-                : 'bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/40 border-emerald-200/80 shadow-[0_10px_25px_rgba(16,185,129,0.08)]'
-            }`}
-          >
-            {pomoRunning && (
-              <div
-                className={`absolute inset-0 opacity-15 pointer-events-none animate-pulse ${
-                  pomoPhase === 'study' ? 'bg-indigo-500' : 'bg-emerald-500'
-                }`}
-                style={{ filter: 'blur(40px)' }}
               />
-            )}
-
-            <div className="relative z-10">
-              <div className="flex items-center justify-center gap-1.5 mb-2">
-                {[1, 2, 3, 4].map((dot) => (
-                  <span
-                    key={dot}
-                    className={`h-2.5 w-7 sm:w-6 rounded-full transition-all ${
-                      dot <= pomoCycleCount
-                        ? pomoPhase === 'study'
-                          ? 'bg-indigo-500 shadow-sm'
-                          : 'bg-emerald-500 shadow-sm'
-                        : isDark
-                        ? 'bg-slate-800'
-                        : 'bg-slate-200'
-                    }`}
-                    title={`Pomodoro ${dot} di 4 prima della pausa lunga`}
-                  />
-                ))}
-              </div>
-
-              <div
-                className={`text-4xl sm:text-5xl font-black tracking-tight tabular-nums my-1 transition-transform duration-300 ${
-                  pomoRunning ? 'scale-102' : 'scale-100'
-                } ${
-                  pomoPhase === 'study'
-                    ? isDark
-                      ? 'text-indigo-100'
-                      : 'text-slate-900'
-                    : isDark
-                    ? 'text-emerald-200'
-                    : 'text-emerald-950'
+              <h3
+                className={`text-sm sm:text-base font-bold truncate ${
+                  isDark ? 'text-slate-100' : 'text-slate-900'
                 }`}
               >
-                {pomoMinutesDisplay}:{pomoSecondsDisplay}
-              </div>
+                Timer Pomodoro
+              </h3>
+              {isCollapsed && (
+                <span
+                  className={`text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums ${indigoPillClass}`}
+                >
+                  {pomoMinutesDisplay}:{pomoSecondsDisplay} · Oggi{' '}
+                  {pomoStats.todayCount}
+                </span>
+              )}
+            </div>
 
-              <p
-                className={`text-xs font-semibold tracking-wide uppercase mb-3 ${
-                  pomoPhase === 'study'
-                    ? isDark
-                      ? 'text-indigo-300'
-                      : 'text-indigo-700'
-                    : isDark
-                    ? 'text-emerald-300'
-                    : 'text-emerald-700'
-                }`}
-              >
-                {pomoPhase === 'study'
-                  ? `Sessione Studio #${(pomoCycleCount % 4) + 1} di 4`
-                  : pomoPhase === 'short_break'
-                  ? 'Pausa breve: sgranchisciti e respira'
-                  : 'Pausa lunga: ricarica le energie!'}
-              </p>
-
-              <div
-                className={`mb-4 px-3 py-2.5 rounded-xl text-xs italic font-medium border transition-all ${
-                  isDark
-                    ? 'bg-slate-950/40 border-slate-800/80 text-slate-300'
-                    : 'bg-white/80 border-slate-200/80 text-slate-600'
-                }`}
-              >
-                {POMO_QUOTES[currentQuoteIndex]}
-              </div>
-
-              <div
-                className={`w-full h-2.5 rounded-full overflow-hidden mb-4 ${
-                  isDark
-                    ? 'bg-slate-800/90'
-                    : pomoPhase === 'study'
-                    ? 'bg-indigo-200/60'
-                    : 'bg-emerald-200/60'
-                }`}
-              >
-                <div
-                  className={`h-full transition-all duration-300 ${
-                    pomoPhase === 'study' ? 'bg-indigo-600' : 'bg-emerald-500'
-                  }`}
-                  style={{ width: `${pomoStats.progressPct}%` }}
-                />
-              </div>
-
-              <div className="grid grid-cols-4 gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isCollapsed && (
                 <button
                   type="button"
-                  onClick={handleTogglePomoRunning}
-                  className={`h-11 sm:h-10 w-full inline-flex items-center justify-center gap-1 px-2 rounded-xl text-xs font-bold text-white shadow-sm transition cursor-pointer ${
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleTogglePomoRunning();
+                  }}
+                  className={`p-1.5 rounded-xl text-white transition cursor-pointer ${
                     pomoRunning
                       ? 'bg-amber-500 hover:bg-amber-600'
-                      : pomoPhase === 'study'
-                      ? 'bg-indigo-600 hover:bg-indigo-700'
-                      : 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-indigo-600 hover:bg-indigo-700'
                   }`}
+                  title={pomoRunning ? 'Metti in pausa' : 'Avvia timer'}
                 >
                   {pomoRunning ? (
-                    <>
-                      <Pause className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">Pausa</span>
-                    </>
+                    <Pause className="w-3.5 h-3.5" />
                   ) : (
-                    <>
-                      <Play className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">Avvia</span>
-                    </>
+                    <Play className="w-3.5 h-3.5" />
                   )}
                 </button>
+              )}
+              {orderControls}
+            </div>
+          </div>
 
-                <button
-                  type="button"
-                  onClick={handlePomoReset}
-                  className={actionIconBtnClass}
-                  title="Azzera timer corrente"
-                  aria-label="Azzera timer corrente"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handlePomoSkipPhase}
-                  className={actionIconBtnClass}
-                  title="Salta alla fase successiva"
-                  aria-label="Salta alla fase successiva"
-                >
-                  <SkipForward className="w-4 h-4" />
-                </button>
-
+          {!isCollapsed && (
+            <>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={enterZenFullscreen}
-                  className={actionIconBtnClass}
-                  title="Apri sezione Focus Zen a tutto schermo"
-                  aria-label="Apri sezione Focus Zen a tutto schermo"
-                >
-                  <Maximize2 className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span
-                className={`text-[11px] font-bold uppercase tracking-wider ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                Durata (min) e Preset
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handlePomoPreset(25, 5, 15)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
-                    pomoStudyMin === 25 &&
-                    pomoShortBreakMin === 5 &&
-                    pomoLongBreakMin === 15
-                      ? indigoPillClass
-                      : isDark
-                      ? 'bg-slate-800 text-slate-400 hover:bg-slate-700'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  25/5/15
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePomoPreset(50, 10, 20)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
-                    pomoStudyMin === 50 &&
-                    pomoShortBreakMin === 10 &&
-                    pomoLongBreakMin === 20
-                      ? indigoPillClass
-                      : isDark
-                      ? 'bg-slate-800 text-slate-400 hover:bg-slate-700'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  50/10/20
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label
-                  className={`block text-[11px] font-medium mb-1 ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Studio
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="180"
-                  value={pomoStudyMin}
-                  onChange={(e) => {
-                    const val = Math.max(1, Number(e.target.value) || 1);
-                    setPomoStudyMin(val);
-                    if (!pomoRunning && pomoPhase === 'study') {
-                      setPomoSecondsLeft(val * 60);
-                      setPomoTimerUpdatedAt(Date.now());
-                    }
-                  }}
-                  className={`w-full rounded-xl border px-3 py-2 text-xs sm:text-sm font-semibold ${inputMutedSurfaceClass}`}
-                />
-              </div>
-              <div>
-                <label
-                  className={`block text-[11px] font-medium mb-1 ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Pausa
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="60"
-                  value={pomoShortBreakMin}
-                  onChange={(e) => {
-                    const val = Math.max(1, Number(e.target.value) || 1);
-                    setPomoShortBreakMin(val);
-                    if (!pomoRunning && pomoPhase === 'short_break') {
-                      setPomoSecondsLeft(val * 60);
-                      setPomoTimerUpdatedAt(Date.now());
-                    }
-                  }}
-                  className={`w-full rounded-xl border px-3 py-2 text-xs sm:text-sm font-semibold ${inputMutedSurfaceClass}`}
-                />
-              </div>
-              <div>
-                <label
-                  className={`block text-[11px] font-medium mb-1 ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  P. Lunga
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="90"
-                  value={pomoLongBreakMin}
-                  onChange={(e) => {
-                    const val = Math.max(1, Number(e.target.value) || 1);
-                    setPomoLongBreakMin(val);
-                    if (!pomoRunning && pomoPhase === 'long_break') {
-                      setPomoSecondsLeft(val * 60);
-                      setPomoTimerUpdatedAt(Date.now());
-                    }
-                  }}
-                  className={`w-full rounded-xl border px-3 py-2 text-xs sm:text-sm font-semibold ${inputMutedSurfaceClass}`}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <label
-                className={`inline-flex items-center gap-2 text-xs cursor-pointer select-none min-h-[32px] ${
-                  isDark ? 'text-slate-300' : 'text-slate-600'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={pomoAutoContinue}
-                  onChange={(e) => setPomoAutoContinue(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                />
-                Avvio automatico fase successiva
-              </label>
-
-              <button
-                type="button"
-                onClick={handleAddManualPomoSession}
-                className={`text-xs font-semibold cursor-pointer py-1.5 ${
-                  isDark
-                    ? 'text-indigo-400 hover:text-indigo-300'
-                    : 'text-indigo-600 hover:text-indigo-700'
-                }`}
-                title="Registra manualmente 1 sessione completata adesso"
-              >
-                +1 sessione
-              </button>
-            </div>
-
-            <div
-              className={`flex items-center justify-between gap-2 pt-2 border-t ${
-                isDark ? 'border-slate-800/80' : 'border-slate-100'
-              }`}
-            >
-              <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                <Bell
-                  className={`w-4 h-4 shrink-0 ${
-                    pomoSound
-                      ? isDark
-                        ? 'text-indigo-400'
-                        : 'text-indigo-600'
-                      : isDark
-                      ? 'text-slate-500'
-                      : 'text-slate-400'
-                  }`}
-                />
-                <select
-                  value={pomoSoundType}
-                  disabled={!pomoSound}
-                  onChange={(e) => {
-                    const chosen = e.target.value;
-                    setPomoSoundType(chosen);
-                    getUnlockedAudioContext();
-                    playPomodoroSound(chosen, 'study');
-                  }}
-                  className={`w-full rounded-xl border pl-3 pr-8 py-2 text-xs font-medium truncate disabled:opacity-50 ${inputMutedSurfaceClass}`}
-                  title="Scegli la suoneria di fine sessione o pausa"
-                >
-                  {POMO_SOUNDS.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <button
-                type="button"
-                disabled={!pomoSound}
-                onClick={() => {
-                  getUnlockedAudioContext();
-                  playPomodoroSound(pomoSoundType, 'study');
-                }}
-                className={`h-9 px-3 rounded-xl border text-xs font-semibold transition shrink-0 disabled:opacity-40 cursor-pointer ${
-                  isDark
-                    ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
-                title="Ascolta anteprima suono"
-              >
-                Testa
-              </button>
-            </div>
-          </div>
-
-          <div
-            className={`pt-3 border-t space-y-2.5 ${
-              isDark ? 'border-slate-800' : 'border-slate-100'
-            }`}
-          >
-            <div className="grid grid-cols-2 gap-2">
-              <div
-                className={`rounded-xl p-3 border ${
-                  isDark
-                    ? 'bg-slate-800/60 border-slate-700/80'
-                    : 'bg-slate-50 border-slate-200/70'
-                }`}
-              >
-                <p
-                  className={`text-[11px] font-medium truncate ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Oggi ({activeExam.name})
-                </p>
-                <p
-                  className={`text-sm font-bold ${
-                    isDark ? 'text-slate-100' : 'text-slate-900'
-                  }`}
-                >
-                  {pomoStats.todayCount} pom ·{' '}
-                  <span
-                    className={isDark ? 'text-indigo-400' : 'text-indigo-600'}
-                  >
-                    {formatMinutesHuman(pomoStats.todayMinutes)}
-                  </span>
-                </p>
-              </div>
-              <div
-                className={`rounded-xl p-3 border ${
-                  isDark
-                    ? 'bg-slate-800/60 border-slate-700/80'
-                    : 'bg-slate-50 border-slate-200/70'
-                }`}
-              >
-                <p
-                  className={`text-[11px] font-medium ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Totale Esame
-                </p>
-                <p
-                  className={`text-sm font-bold ${
-                    isDark ? 'text-slate-100' : 'text-slate-900'
-                  }`}
-                >
-                  {pomoStats.totalCount} pom ·{' '}
-                  <span
-                    className={isDark ? 'text-slate-300' : 'text-slate-700'}
-                  >
-                    {formatMinutesHuman(pomoStats.totalMinutes)}
-                  </span>
-                </p>
-              </div>
-            </div>
-
-            {pomoStats.sessions.length > 0 && (
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setShowPomoHistory((v) => !v)}
-                  className={`w-full flex items-center justify-between text-xs font-semibold py-2 cursor-pointer ${
+                  className={`h-9 flex-1 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl text-xs font-semibold border transition cursor-pointer whitespace-nowrap ${
                     isDark
+                      ? 'bg-slate-800 border-slate-700 text-emerald-300 hover:bg-slate-700'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                  }`}
+                  title="Apri sezione Focus Zen isolata a schermo intero"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sezione Zen</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    getUnlockedAudioContext();
+                    const next = !pomoSound;
+                    setPomoSound(next);
+                    if (next) playPomodoroSound(pomoSoundType, 'study');
+                  }}
+                  className={`h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-xl text-xs transition cursor-pointer ${
+                    pomoSound
+                      ? indigoPillClass
+                      : isDark
+                      ? 'bg-slate-800 border border-slate-700 text-slate-500'
+                      : 'bg-slate-50 border border-slate-200 text-slate-400'
+                  }`}
+                  title={pomoSound ? 'Suono attivo' : 'Suono disattivato'}
+                >
+                  {pomoSound ? (
+                    <Volume2 className="w-4 h-4" />
+                  ) : (
+                    <VolumeX className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+
+              <div
+                className={`grid grid-cols-3 gap-1 p-1 rounded-xl ${
+                  isDark ? 'bg-slate-800' : 'bg-slate-100'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => handlePomoSwitchPhase('study')}
+                  className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    pomoPhase === 'study'
+                      ? isDark
+                        ? 'bg-slate-900 text-indigo-400 shadow-sm'
+                        : 'bg-white text-indigo-600 shadow-sm'
+                      : isDark
                       ? 'text-slate-400 hover:text-slate-200'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <span>
-                    Registro sessioni Pomodoro ({pomoStats.sessions.length})
-                  </span>
-                  <span
-                    className={`${
-                      isDark ? 'text-indigo-400' : 'text-indigo-600'
-                    } text-xs`}
-                  >
-                    {showPomoHistory ? 'Nascondi' : 'Mostra'}
-                  </span>
+                  Studio
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handlePomoSwitchPhase('short_break')}
+                  className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    pomoPhase === 'short_break'
+                      ? isDark
+                        ? 'bg-slate-900 text-emerald-400 shadow-sm'
+                        : 'bg-white text-emerald-600 shadow-sm'
+                      : isDark
+                      ? 'text-slate-400 hover:text-slate-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Pausa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePomoSwitchPhase('long_break')}
+                  className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    pomoPhase === 'long_break'
+                      ? isDark
+                        ? 'bg-slate-900 text-teal-400 shadow-sm'
+                        : 'bg-white text-teal-700 shadow-sm'
+                      : isDark
+                      ? 'text-slate-400 hover:text-slate-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Pausa Lunga
+                </button>
+              </div>
 
-                {showPomoHistory && (
-                  <div className="mt-2 max-h-40 overflow-y-auto space-y-1.5 pr-1">
-                    {pomoStats.sessions.map((s) => (
-                      <div
-                        key={s.id}
-                        className={`flex items-center justify-between text-xs rounded-xl px-3 py-2 border ${
-                          isDark
-                            ? 'bg-slate-800/70 border-slate-700/80'
-                            : 'bg-slate-50 border-slate-200/60'
+              <div
+                className={`relative overflow-hidden rounded-2xl p-4 text-center border transition-all duration-700 ${
+                  pomoPhase === 'study'
+                    ? isDark
+                      ? 'bg-gradient-to-br from-indigo-950/70 via-slate-900 to-indigo-950/40 border-indigo-700/60 shadow-[0_0_25px_rgba(99,102,241,0.15)]'
+                      : 'bg-gradient-to-br from-indigo-50/90 via-white to-indigo-50/40 border-indigo-200/80 shadow-[0_10px_25px_rgba(99,102,241,0.08)]'
+                    : isDark
+                    ? 'bg-gradient-to-br from-emerald-950/70 via-slate-900 to-emerald-950/40 border-emerald-700/60 shadow-[0_0_25px_rgba(16,185,129,0.15)]'
+                    : 'bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/40 border-emerald-200/80 shadow-[0_10px_25px_rgba(16,185,129,0.08)]'
+                }`}
+              >
+                {pomoRunning && (
+                  <div
+                    className={`absolute inset-0 opacity-15 pointer-events-none animate-pulse ${
+                      pomoPhase === 'study' ? 'bg-indigo-500' : 'bg-emerald-500'
+                    }`}
+                    style={{ filter: 'blur(40px)' }}
+                  />
+                )}
+
+                <div className="relative z-10">
+                  <div className="flex items-center justify-center gap-1.5 mb-1.5">
+                    {[1, 2, 3, 4].map((dot) => (
+                      <span
+                        key={dot}
+                        className={`h-2 w-6 rounded-full transition-all ${
+                          dot <= pomoCycleCount
+                            ? pomoPhase === 'study'
+                              ? 'bg-indigo-500 shadow-sm'
+                              : 'bg-emerald-500 shadow-sm'
+                            : isDark
+                            ? 'bg-slate-800'
+                            : 'bg-slate-200'
                         }`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <Coffee
-                            className={`w-3.5 h-3.5 ${
-                              isDark ? 'text-indigo-400' : 'text-indigo-500'
-                            }`}
-                          />
-                          <span
-                            className={`font-semibold ${
-                              isDark ? 'text-slate-200' : 'text-slate-800'
-                            }`}
-                          >
-                            {s.durationMin} min
-                          </span>
-                          <span
-                            className={`text-[11px] ${
-                              isDark ? 'text-slate-400' : 'text-slate-400'
-                            }`}
-                          >
-                            · {formatShortDate(s.date)}{' '}
-                            {s.time ? `alle ${s.time}` : ''}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePomoSession(s.id)}
-                          className={`p-1.5 rounded-lg cursor-pointer ${
-                            isDark
-                              ? 'text-slate-500 hover:text-rose-400'
-                              : 'text-slate-400 hover:text-rose-600'
-                          }`}
-                          title="Elimina sessione"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+                        title={`Pomodoro ${dot} di 4 prima della pausa lunga`}
+                      />
                     ))}
+                  </div>
+
+                  <div
+                    className={`text-4xl sm:text-5xl font-black tracking-tight tabular-nums my-1 transition-transform duration-300 ${
+                      pomoRunning ? 'scale-102' : 'scale-100'
+                    } ${
+                      pomoPhase === 'study'
+                        ? isDark
+                          ? 'text-indigo-100'
+                          : 'text-slate-900'
+                        : isDark
+                        ? 'text-emerald-200'
+                        : 'text-emerald-950'
+                    }`}
+                  >
+                    {pomoMinutesDisplay}:{pomoSecondsDisplay}
+                  </div>
+
+                  <p
+                    className={`text-[11px] font-semibold tracking-wide uppercase mb-2.5 ${
+                      pomoPhase === 'study'
+                        ? isDark
+                          ? 'text-indigo-300'
+                          : 'text-indigo-700'
+                        : isDark
+                        ? 'text-emerald-300'
+                        : 'text-emerald-700'
+                    }`}
+                  >
+                    {pomoPhase === 'study'
+                      ? `Sessione Studio #${(pomoCycleCount % 4) + 1} di 4`
+                      : pomoPhase === 'short_break'
+                      ? 'Pausa breve: sgranchisciti e respira'
+                      : 'Pausa lunga: ricarica le energie!'}
+                  </p>
+
+                  <div
+                    className={`mb-3 px-2.5 py-2 rounded-xl text-[11px] italic font-medium border transition-all ${
+                      isDark
+                        ? 'bg-slate-950/40 border-slate-800/80 text-slate-300'
+                        : 'bg-white/80 border-slate-200/80 text-slate-600'
+                    }`}
+                  >
+                    {POMO_QUOTES[currentQuoteIndex]}
+                  </div>
+
+                  <div
+                    className={`w-full h-2 rounded-full overflow-hidden mb-3 ${
+                      isDark
+                        ? 'bg-slate-800/90'
+                        : pomoPhase === 'study'
+                        ? 'bg-indigo-200/60'
+                        : 'bg-emerald-200/60'
+                    }`}
+                  >
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        pomoPhase === 'study'
+                          ? 'bg-indigo-600'
+                          : 'bg-emerald-500'
+                      }`}
+                      style={{ width: `${pomoStats.progressPct}%` }}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleTogglePomoRunning}
+                      className={`h-10 sm:h-9 w-full inline-flex items-center justify-center gap-1 px-2 rounded-xl text-xs font-bold text-white shadow-sm transition cursor-pointer ${
+                        pomoRunning
+                          ? 'bg-amber-500 hover:bg-amber-600'
+                          : pomoPhase === 'study'
+                          ? 'bg-indigo-600 hover:bg-indigo-700'
+                          : 'bg-emerald-600 hover:bg-emerald-700'
+                      }`}
+                    >
+                      {pomoRunning ? (
+                        <>
+                          <Pause className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Pausa</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Avvia</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handlePomoReset}
+                      className={actionIconBtnClass}
+                      title="Azzera timer corrente"
+                      aria-label="Azzera timer corrente"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handlePomoSkipPhase}
+                      className={actionIconBtnClass}
+                      title="Salta alla fase successiva"
+                      aria-label="Salta alla fase successiva"
+                    >
+                      <SkipForward className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={enterZenFullscreen}
+                      className={actionIconBtnClass}
+                      title="Apri sezione Focus Zen a tutto schermo"
+                      aria-label="Apri sezione Focus Zen a tutto schermo"
+                    >
+                      <Maximize2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span
+                    className={`text-[11px] font-bold uppercase tracking-wider ${
+                      isDark ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
+                    Durata (min) e Preset
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handlePomoPreset(25, 5, 15)}
+                      className={`px-2 py-0.5 rounded-md text-xs font-semibold transition cursor-pointer ${
+                        pomoStudyMin === 25 &&
+                        pomoShortBreakMin === 5 &&
+                        pomoLongBreakMin === 15
+                          ? indigoPillClass
+                          : isDark
+                          ? 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      25/5/15
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePomoPreset(50, 10, 20)}
+                      className={`px-2 py-0.5 rounded-md text-xs font-semibold transition cursor-pointer ${
+                        pomoStudyMin === 50 &&
+                        pomoShortBreakMin === 10 &&
+                        pomoLongBreakMin === 20
+                          ? indigoPillClass
+                          : isDark
+                          ? 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      50/10/20
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label
+                      className={`block text-[11px] font-medium mb-1 ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Studio
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="180"
+                      value={pomoStudyMin}
+                      onChange={(e) => {
+                        const val = Math.max(1, Number(e.target.value) || 1);
+                        setPomoStudyMin(val);
+                        if (!pomoRunning && pomoPhase === 'study') {
+                          setPomoSecondsLeft(val * 60);
+                          setPomoTimerUpdatedAt(Date.now());
+                        }
+                      }}
+                      className={`w-full rounded-xl border px-2.5 py-1.5 text-xs sm:text-sm font-semibold ${inputMutedSurfaceClass}`}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className={`block text-[11px] font-medium mb-1 ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Pausa
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="60"
+                      value={pomoShortBreakMin}
+                      onChange={(e) => {
+                        const val = Math.max(1, Number(e.target.value) || 1);
+                        setPomoShortBreakMin(val);
+                        if (!pomoRunning && pomoPhase === 'short_break') {
+                          setPomoSecondsLeft(val * 60);
+                          setPomoTimerUpdatedAt(Date.now());
+                        }
+                      }}
+                      className={`w-full rounded-xl border px-2.5 py-1.5 text-xs sm:text-sm font-semibold ${inputMutedSurfaceClass}`}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className={`block text-[11px] font-medium mb-1 ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      P. Lunga
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="90"
+                      value={pomoLongBreakMin}
+                      onChange={(e) => {
+                        const val = Math.max(1, Number(e.target.value) || 1);
+                        setPomoLongBreakMin(val);
+                        if (!pomoRunning && pomoPhase === 'long_break') {
+                          setPomoSecondsLeft(val * 60);
+                          setPomoTimerUpdatedAt(Date.now());
+                        }
+                      }}
+                      className={`w-full rounded-xl border px-2.5 py-1.5 text-xs sm:text-sm font-semibold ${inputMutedSurfaceClass}`}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <label
+                    className={`inline-flex items-center gap-2 text-xs cursor-pointer select-none ${
+                      isDark ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={pomoAutoContinue}
+                      onChange={(e) => setPomoAutoContinue(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    Avvio automatico fase
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={handleAddManualPomoSession}
+                    className={`text-xs font-semibold cursor-pointer py-1 ${
+                      isDark
+                        ? 'text-indigo-400 hover:text-indigo-300'
+                        : 'text-indigo-600 hover:text-indigo-700'
+                    }`}
+                    title="Registra manualmente 1 sessione completata adesso"
+                  >
+                    +1 sessione
+                  </button>
+                </div>
+
+                <div
+                  className={`flex items-center justify-between gap-2 pt-2 border-t ${
+                    isDark ? 'border-slate-800/80' : 'border-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <Bell
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        pomoSound
+                          ? isDark
+                            ? 'text-indigo-400'
+                            : 'text-indigo-600'
+                          : isDark
+                          ? 'text-slate-500'
+                          : 'text-slate-400'
+                      }`}
+                    />
+                    <select
+                      value={pomoSoundType}
+                      disabled={!pomoSound}
+                      onChange={(e) => {
+                        const chosen = e.target.value;
+                        setPomoSoundType(chosen);
+                        getUnlockedAudioContext();
+                        playPomodoroSound(chosen, 'study');
+                      }}
+                      className={`w-full rounded-xl border pl-2.5 pr-7 py-1.5 text-xs font-medium truncate disabled:opacity-50 ${inputMutedSurfaceClass}`}
+                      title="Scegli la suoneria di fine sessione o pausa"
+                    >
+                      {POMO_SOUNDS.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!pomoSound}
+                    onClick={() => {
+                      getUnlockedAudioContext();
+                      playPomodoroSound(pomoSoundType, 'study');
+                    }}
+                    className={`h-8 px-2.5 rounded-xl border text-xs font-semibold transition shrink-0 disabled:opacity-40 cursor-pointer ${
+                      isDark
+                        ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                    title="Ascolta anteprima suono"
+                  >
+                    Testa
+                  </button>
+                </div>
+              </div>
+
+              <div
+                className={`pt-2.5 border-t space-y-2 ${
+                  isDark ? 'border-slate-800' : 'border-slate-100'
+                }`}
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  <div
+                    className={`rounded-xl p-2.5 border ${
+                      isDark
+                        ? 'bg-slate-800/60 border-slate-700/80'
+                        : 'bg-slate-50 border-slate-200/70'
+                    }`}
+                  >
+                    <p
+                      className={`text-[11px] font-medium truncate ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Oggi ({activeExam.name})
+                    </p>
+                    <p
+                      className={`text-xs sm:text-sm font-bold ${
+                        isDark ? 'text-slate-100' : 'text-slate-900'
+                      }`}
+                    >
+                      {pomoStats.todayCount} pom ·{' '}
+                      <span
+                        className={
+                          isDark ? 'text-indigo-400' : 'text-indigo-600'
+                        }
+                      >
+                        {formatMinutesHuman(pomoStats.todayMinutes)}
+                      </span>
+                    </p>
+                  </div>
+                  <div
+                    className={`rounded-xl p-2.5 border ${
+                      isDark
+                        ? 'bg-slate-800/60 border-slate-700/80'
+                        : 'bg-slate-50 border-slate-200/70'
+                    }`}
+                  >
+                    <p
+                      className={`text-[11px] font-medium ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Totale Esame
+                    </p>
+                    <p
+                      className={`text-xs sm:text-sm font-bold ${
+                        isDark ? 'text-slate-100' : 'text-slate-900'
+                      }`}
+                    >
+                      {pomoStats.totalCount} pom ·{' '}
+                      <span
+                        className={isDark ? 'text-slate-300' : 'text-slate-700'}
+                      >
+                        {formatMinutesHuman(pomoStats.totalMinutes)}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                {pomoStats.sessions.length > 0 && (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPomoHistory((v) => !v)}
+                      className={`w-full flex items-center justify-between text-xs font-semibold py-1 cursor-pointer ${
+                        isDark
+                          ? 'text-slate-400 hover:text-slate-200'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <span>
+                        Registro sessioni ({pomoStats.sessions.length})
+                      </span>
+                      <span
+                        className={`${
+                          isDark ? 'text-indigo-400' : 'text-indigo-600'
+                        } text-xs`}
+                      >
+                        {showPomoHistory ? 'Nascondi' : 'Mostra'}
+                      </span>
+                    </button>
+
+                    {showPomoHistory && (
+                      <div className="mt-1.5 max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                        {pomoStats.sessions.map((s) => (
+                          <div
+                            key={s.id}
+                            className={`flex items-center justify-between text-xs rounded-xl px-2.5 py-1.5 border ${
+                              isDark
+                                ? 'bg-slate-800/70 border-slate-700/80'
+                                : 'bg-slate-50 border-slate-200/60'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <Coffee
+                                className={`w-3.5 h-3.5 ${
+                                  isDark ? 'text-indigo-400' : 'text-indigo-500'
+                                }`}
+                              />
+                              <span
+                                className={`font-semibold ${
+                                  isDark ? 'text-slate-200' : 'text-slate-800'
+                                }`}
+                              >
+                                {s.durationMin} min
+                              </span>
+                              <span
+                                className={`text-[11px] ${
+                                  isDark ? 'text-slate-400' : 'text-slate-400'
+                                }`}
+                              >
+                                · {formatShortDate(s.date)}{' '}
+                                {s.time ? `alle ${s.time}` : ''}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePomoSession(s.id)}
+                              className={`p-1 rounded-lg cursor-pointer ${
+                                isDark
+                                  ? 'text-slate-500 hover:text-rose-400'
+                                  : 'text-slate-400 hover:text-rose-600'
+                              }`}
+                              title="Elimina sessione"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
-            )}
-          </div>
+            </>
+          )}
         </section>
       );
     } else if (sectionId === 'parameters') {
       sectionContent = (
         <section
-          className={`rounded-2xl border p-4 sm:p-5 shadow-sm space-y-5 ${cardSurfaceClass}`}
+          className={`rounded-2xl border shadow-sm transition-all ${cardSurfaceClass} ${
+            isCollapsed ? 'px-3.5 py-2.5 sm:px-4 sm:py-3' : 'p-3.5 sm:p-4 space-y-3.5'
+          }`}
         >
           <div
-            className={`flex items-center justify-between gap-2 pb-3 border-b ${
-              isDark ? 'border-slate-800' : 'border-slate-100'
+            onClick={() => toggleSectionCollapsed('parameters')}
+            className={`flex items-center justify-between gap-2 cursor-pointer select-none ${
+              isCollapsed
+                ? ''
+                : `pb-2.5 border-b ${
+                    isDark ? 'border-slate-800' : 'border-slate-100'
+                  }`
             }`}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              {collapseToggleBtn}
               <SlidersHorizontal
-                className={`w-4 h-4 ${
+                className={`w-4 h-4 shrink-0 ${
                   isDark ? 'text-indigo-400' : 'text-indigo-600'
                 }`}
               />
               <h3
-                className={`text-base font-bold ${
+                className={`text-sm sm:text-base font-bold truncate ${
                   isDark ? 'text-slate-100' : 'text-slate-900'
                 }`}
               >
                 Parametri Esame
               </h3>
+              {isCollapsed && (
+                <span
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                    isDark
+                      ? 'bg-slate-800 text-slate-300 border border-slate-700'
+                      : 'bg-slate-100 text-slate-600 border border-slate-200'
+                  }`}
+                >
+                  Appello {formatShortDate(activeExam.examDate)} ·{' '}
+                  {analytics.totalPages} pag
+                </span>
+              )}
             </div>
             {orderControls}
           </div>
 
-          <div className="space-y-4">
-            <div>
-              <label
-                className={`block text-xs font-semibold mb-1 ${
-                  isDark ? 'text-slate-300' : 'text-slate-600'
+          {!isCollapsed && (
+            <div className="space-y-3.5">
+              <div>
+                <label
+                  className={`block text-[11px] font-semibold mb-1 ${
+                    isDark ? 'text-slate-300' : 'text-slate-600'
+                  }`}
+                >
+                  Nome Esame / Materia
+                </label>
+                <input
+                  ref={sidebarNameInputRef}
+                  type="text"
+                  value={activeExam.name}
+                  onChange={(e) => updateActiveExam({ name: e.target.value })}
+                  placeholder="Es. Anatomia Patologica"
+                  className={`w-full rounded-xl border px-3 py-1.5 text-sm font-medium ${inputMutedSurfaceClass}`}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label
+                    className={`block text-[11px] font-semibold mb-1 ${
+                      isDark ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
+                    Inizio Studio
+                  </label>
+                  <input
+                    type="date"
+                    value={activeExam.startDate}
+                    onChange={(e) =>
+                      updateActiveExam({ startDate: e.target.value })
+                    }
+                    className={`w-full rounded-xl border px-2.5 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    className={`block text-[11px] font-semibold mb-1 ${
+                      isDark ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
+                    Data Appello
+                  </label>
+                  <input
+                    type="date"
+                    value={activeExam.examDate}
+                    onChange={(e) =>
+                      updateActiveExam({ examDate: e.target.value })
+                    }
+                    className={`w-full rounded-xl border px-2.5 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label
+                    className={`block text-[11px] font-semibold mb-1 ${
+                      isDark ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
+                    Pagine Totali
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={activeExam.totalPages}
+                    onChange={(e) =>
+                      updateActiveExam({
+                        totalPages: Math.max(1, Number(e.target.value) || 1),
+                      })
+                    }
+                    className={`w-full rounded-xl border px-3 py-1.5 text-sm font-semibold ${inputMutedSurfaceClass}`}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    className={`block text-[11px] font-semibold mb-1 ${
+                      isDark ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
+                    Giorni Ripasso Finale
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="60"
+                    value={activeExam.reviewDays}
+                    onChange={(e) =>
+                      updateActiveExam({
+                        reviewDays: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className={`w-full rounded-xl border px-3 py-1.5 text-sm font-semibold ${inputMutedSurfaceClass}`}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    className={`block text-[11px] font-semibold ${
+                      isDark ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
+                    Giorni di Pausa Settimanali
+                  </label>
+                  <span
+                    className={`text-[11px] ${
+                      isDark ? 'text-slate-500' : 'text-slate-400'
+                    }`}
+                  >
+                    {(activeExam.restDays || []).length} selezionati
+                  </span>
+                </div>
+                <div className="grid grid-cols-7 gap-1">
+                  {WEEKDAYS.map((day) => {
+                    const active = (activeExam.restDays || []).includes(day.id);
+                    return (
+                      <button
+                        key={day.id}
+                        type="button"
+                        onClick={() => toggleRestDay(day.id)}
+                        className={`py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                          active
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : isDark
+                            ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {day.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div
+                className={`rounded-xl p-3 border space-y-1.5 text-xs ${subPanelClass}`}
+              >
+                <div className="flex justify-between">
+                  <span
+                    className={isDark ? 'text-slate-400' : 'text-slate-500'}
+                  >
+                    Termine prima lettura:
+                  </span>
+                  <span
+                    className={`font-bold ${
+                      isDark ? 'text-slate-200' : 'text-slate-800'
+                    }`}
+                  >
+                    {formatShortDate(analytics.studyDeadline)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span
+                    className={isDark ? 'text-slate-400' : 'text-slate-500'}
+                  >
+                    Giorni utili studio totali:
+                  </span>
+                  <span
+                    className={`font-bold ${
+                      isDark ? 'text-slate-200' : 'text-slate-800'
+                    }`}
+                  >
+                    {analytics.totalUsefulDays} giorni
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span
+                    className={isDark ? 'text-slate-400' : 'text-slate-500'}
+                  >
+                    Giorni utili rimanenti:
+                  </span>
+                  <span
+                    className={`font-bold ${
+                      isDark ? 'text-indigo-400' : 'text-indigo-600'
+                    }`}
+                  >
+                    {analytics.remainingUsefulDays} giorni
+                  </span>
+                </div>
+              </div>
+
+              <div
+                className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 ${
+                  isDark ? 'border-slate-800' : 'border-slate-100'
                 }`}
               >
-                Nome Esame / Materia
-              </label>
-              <input
-                ref={sidebarNameInputRef}
-                type="text"
-                value={activeExam.name}
-                onChange={(e) => updateActiveExam({ name: e.target.value })}
-                placeholder="Es. Anatomia Patologica"
-                className={`w-full rounded-xl border px-3 py-2 text-sm font-medium ${inputMutedSurfaceClass}`}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label
-                  className={`block text-xs font-semibold mb-1 ${
-                    isDark ? 'text-slate-300' : 'text-slate-600'
-                  }`}
-                >
-                  Inizio Studio
-                </label>
-                <input
-                  type="date"
-                  value={activeExam.startDate}
-                  onChange={(e) =>
-                    updateActiveExam({ startDate: e.target.value })
-                  }
-                  className={`w-full rounded-xl border px-2.5 sm:px-3 py-2 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
-                />
-              </div>
-
-              <div>
-                <label
-                  className={`block text-xs font-semibold mb-1 ${
-                    isDark ? 'text-slate-300' : 'text-slate-600'
-                  }`}
-                >
-                  Data Appello
-                </label>
-                <input
-                  type="date"
-                  value={activeExam.examDate}
-                  onChange={(e) =>
-                    updateActiveExam({ examDate: e.target.value })
-                  }
-                  className={`w-full rounded-xl border px-2.5 sm:px-3 py-2 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label
-                  className={`block text-xs font-semibold mb-1 ${
-                    isDark ? 'text-slate-300' : 'text-slate-600'
-                  }`}
-                >
-                  Pagine Totali
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  value={activeExam.totalPages}
-                  onChange={(e) =>
-                    updateActiveExam({
-                      totalPages: Math.max(1, Number(e.target.value) || 1),
-                    })
-                  }
-                  className={`w-full rounded-xl border px-3 py-2 text-sm font-semibold ${inputMutedSurfaceClass}`}
-                />
-              </div>
-
-              <div>
-                <label
-                  className={`block text-xs font-semibold mb-1 ${
-                    isDark ? 'text-slate-300' : 'text-slate-600'
-                  }`}
-                >
-                  Giorni Ripasso Finale
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="60"
-                  value={activeExam.reviewDays}
-                  onChange={(e) =>
-                    updateActiveExam({
-                      reviewDays: Math.max(0, Number(e.target.value) || 0),
-                    })
-                  }
-                  className={`w-full rounded-xl border px-3 py-2 text-sm font-semibold ${inputMutedSurfaceClass}`}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label
-                  className={`block text-xs font-semibold ${
-                    isDark ? 'text-slate-300' : 'text-slate-600'
-                  }`}
-                >
-                  Giorni di Pausa Settimanali
-                </label>
-                <span
-                  className={`text-[11px] ${
-                    isDark ? 'text-slate-500' : 'text-slate-400'
-                  }`}
-                >
-                  {(activeExam.restDays || []).length} selezionati
-                </span>
-              </div>
-              <div className="grid grid-cols-7 gap-1">
-                {WEEKDAYS.map((day) => {
-                  const active = (activeExam.restDays || []).includes(day.id);
-                  return (
-                    <button
-                      key={day.id}
-                      type="button"
-                      onClick={() => toggleRestDay(day.id)}
-                      className={`py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                        active
-                          ? 'bg-indigo-600 text-white shadow-sm'
-                          : isDark
-                          ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {day.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div
-              className={`rounded-xl p-3.5 border space-y-2 text-xs ${subPanelClass}`}
-            >
-              <div className="flex justify-between">
-                <span className={isDark ? 'text-slate-400' : 'text-slate-500'}>
-                  Termine prima lettura:
-                </span>
-                <span
-                  className={`font-bold ${
-                    isDark ? 'text-slate-200' : 'text-slate-800'
-                  }`}
-                >
-                  {formatShortDate(analytics.studyDeadline)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className={isDark ? 'text-slate-400' : 'text-slate-500'}>
-                  Giorni utili studio totali:
-                </span>
-                <span
-                  className={`font-bold ${
-                    isDark ? 'text-slate-200' : 'text-slate-800'
-                  }`}
-                >
-                  {analytics.totalUsefulDays} giorni
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className={isDark ? 'text-slate-400' : 'text-slate-500'}>
-                  Giorni utili rimanenti:
-                </span>
-                <span
-                  className={`font-bold ${
-                    isDark ? 'text-indigo-400' : 'text-indigo-600'
-                  }`}
-                >
-                  {analytics.remainingUsefulDays} giorni
-                </span>
-              </div>
-            </div>
-
-            <div
-              className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 ${
-                isDark ? 'border-slate-800' : 'border-slate-100'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={handleResetExam}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                  confirmReset
-                    ? 'bg-rose-600 text-white'
-                    : isDark
-                    ? 'text-slate-400 hover:text-rose-400 hover:bg-rose-950/60'
-                    : 'text-slate-600 hover:text-rose-600 hover:bg-rose-50'
-                }`}
-              >
-                <RotateCcw className="w-4 h-4" />
-                {confirmReset
-                  ? 'Conferma azzeramento log?'
-                  : 'Azzera solo log esame'}
-              </button>
-
-              {state.exams.length > 1 && (
                 <button
                   type="button"
-                  onClick={handleDeleteExam}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                    isDark
-                      ? 'text-rose-400 hover:bg-rose-950/60'
-                      : 'text-rose-600 hover:bg-rose-50'
+                  onClick={handleResetExam}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    confirmReset
+                      ? 'bg-rose-600 text-white'
+                      : isDark
+                      ? 'text-slate-400 hover:text-rose-400 hover:bg-rose-950/60'
+                      : 'text-slate-600 hover:text-rose-600 hover:bg-rose-50'
                   }`}
                 >
-                  <Trash2 className="w-4 h-4" />
-                  Elimina esame
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  {confirmReset
+                    ? 'Conferma azzeramento log?'
+                    : 'Azzera solo log esame'}
                 </button>
-              )}
+
+                {state.exams.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteExam}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                      isDark
+                        ? 'text-rose-400 hover:bg-rose-950/60'
+                        : 'text-rose-600 hover:bg-rose-50'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Elimina esame
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </section>
       );
     }
@@ -6282,10 +6547,10 @@ export default function App() {
             : 'bg-white border-slate-200 shadow-sm'
         }`}
       >
-        <div className="w-full min-h-[64px] px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 sm:gap-3">
+        <div className="w-full min-h-[58px] px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 sm:gap-3">
           {/* RIGA 1 SINISTRA: ICONA + TITOLO */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-            <div className="bg-indigo-600 text-white p-2 rounded-xl shadow-sm shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+            <div className="bg-indigo-600 text-white p-1.5 sm:p-2 rounded-xl shadow-sm shrink-0">
               {activeTab === 'tracker' ? (
                 <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />
               ) : activeTab === 'libretto' ? (
@@ -6297,7 +6562,7 @@ export default function App() {
             <div className="min-w-0 flex flex-col justify-center">
               <div className="flex items-center gap-1.5 leading-4">
                 <span
-                  className={`text-[11px] sm:text-xs font-semibold uppercase tracking-wider shrink-0 ${
+                  className={`text-[10px] sm:text-xs font-semibold uppercase tracking-wider shrink-0 ${
                     isDark ? 'text-indigo-400' : 'text-indigo-600'
                   }`}
                 >
@@ -6318,15 +6583,15 @@ export default function App() {
                   {activeTab === 'tracker'
                     ? 'Tracker Esami Universitari'
                     : activeTab === 'libretto'
-                    ? 'Medicina • Anni & Voto Blocchi'
-                    : 'Medicina • Tirocini Clinici'}
+                    ? 'Medicina • Anni & Blocchi'
+                    : 'Medicina • Reparti & Tirocini'}
                 </span>
               </div>
 
-              <div className="min-h-[26px] sm:min-h-[28px] flex items-center mt-0.5">
-                {activeTab === 'tracker' ? (
-                  isRenamingHeader ? (
-                    <div className="flex items-center gap-1.5 w-full">
+              {activeTab === 'tracker' ? (
+                <div className="h-[26px] flex items-center min-w-0">
+                  {isRenamingHeader ? (
+                    <div className="flex items-center gap-1.5 min-w-0 w-full">
                       <input
                         ref={headerRenameInputRef}
                         type="text"
@@ -6334,185 +6599,117 @@ export default function App() {
                         onChange={(e) =>
                           updateActiveExam({ name: e.target.value })
                         }
-                        onBlur={() => setIsRenamingHeader(false)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === 'Escape') {
                             setIsRenamingHeader(false);
                           }
                         }}
-                        className={`text-sm sm:text-lg leading-7 font-bold border-b-2 border-indigo-600 bg-transparent focus:outline-none px-0.5 w-full ${
-                          isDark ? 'text-slate-50' : 'text-slate-900'
+                        className={`text-sm sm:text-base font-bold rounded-lg px-2 py-0.5 focus:outline-none w-full max-w-[260px] ${
+                          isDark
+                            ? 'text-slate-100 bg-slate-800 border border-indigo-500'
+                            : 'text-slate-900 bg-indigo-50/70 border border-indigo-300'
                         }`}
                       />
                       <button
                         type="button"
                         onClick={() => setIsRenamingHeader(false)}
-                        className={`p-1.5 rounded cursor-pointer ${
+                        className={`p-1 rounded-lg cursor-pointer shrink-0 ${
                           isDark
-                            ? 'text-emerald-400 hover:bg-emerald-950/60'
-                            : 'text-emerald-600 hover:bg-emerald-50'
+                            ? 'bg-indigo-950 text-indigo-300 hover:bg-indigo-900'
+                            : 'bg-indigo-100 text-indigo-700 hover:bg-indigo-200'
                         }`}
                         title="Conferma nome"
                       >
-                        <Check className="w-4 h-4" />
+                        <Check className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setIsRenamingHeader(true)}
-                      className="group flex items-center gap-1.5 text-left cursor-pointer max-w-full"
-                      title="Tocca per rinominare l'esame"
+                      className="group flex items-center gap-1.5 text-left min-w-0 max-w-full cursor-pointer"
+                      title="Clicca per rinominare questo esame"
                     >
                       <h1
-                        className={`text-sm sm:text-lg leading-6 sm:leading-7 font-bold truncate transition-colors ${
+                        className={`text-base sm:text-lg font-bold tracking-tight transition truncate ${
                           isDark
-                            ? 'text-slate-50 group-hover:text-indigo-400'
+                            ? 'text-slate-100 group-hover:text-indigo-400'
                             : 'text-slate-900 group-hover:text-indigo-600'
                         }`}
                       >
                         {activeExam.name || 'Esame senza nome'}
                       </h1>
                       <Edit3
-                        className={`w-3.5 h-3.5 transition-colors shrink-0 ${
+                        className={`w-3.5 h-3.5 transition shrink-0 ${
                           isDark
                             ? 'text-slate-500 group-hover:text-indigo-400'
                             : 'text-slate-400 group-hover:text-indigo-600'
                         }`}
                       />
                     </button>
-                  )
-                ) : activeTab === 'libretto' ? (
+                  )}
+                </div>
+              ) : activeTab === 'libretto' ? (
+                <div className="h-[26px] flex items-center min-w-0">
                   <h1
-                    className={`text-sm sm:text-lg leading-6 sm:leading-7 font-bold truncate ${
-                      isDark ? 'text-slate-50' : 'text-slate-900'
+                    className={`text-base sm:text-lg font-bold tracking-tight truncate ${
+                      isDark ? 'text-slate-100' : 'text-slate-900'
                     }`}
                   >
-                    Voto Blocchi (1° – 6° Anno)
+                    Voti Blocchi ({selectedMedYear}° Anno)
                   </h1>
-                ) : (
+                </div>
+              ) : (
+                <div className="h-[26px] flex items-center min-w-0">
                   <h1
-                    className={`text-sm sm:text-lg leading-6 sm:leading-7 font-bold truncate ${
-                      isDark ? 'text-slate-50' : 'text-slate-900'
+                    className={`text-base sm:text-lg font-bold tracking-tight truncate ${
+                      isDark ? 'text-slate-100' : 'text-slate-900'
                     }`}
                   >
-                    Tirocini Clinici &amp; Reparti
+                    Tirocini Clinici ({tirociniStats.doneDays}/
+                    {tirociniStats.totalDays} gg)
                   </h1>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* BLOCCO NAVIGAZIONE GLOBALE (SEMPRE ACCESSIBILE IN ALTO A DESTRA SU MOBILE & TABLET) */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 order-2 lg:order-3">
-            {pomoRunning && (
-              <button
-                type="button"
-                onClick={enterZenFullscreen}
-                className="inline-flex items-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm transition cursor-pointer"
-                title="Apri Sezione Zen a tutto schermo"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span className="tabular-nums">
-                  {pomoMinutesDisplay}:{pomoSecondsDisplay}
-                </span>
-              </button>
-            )}
-
-            <div
-              className={`inline-flex rounded-xl p-1 border ${
-                isDark
-                  ? 'bg-slate-800 border-slate-700'
-                  : 'bg-slate-100 border-slate-200/80'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => handleSwitchTab('tracker')}
-                aria-label="Tracker Studio"
-                className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  activeTab === 'tracker'
-                    ? isDark
-                      ? 'bg-slate-900 text-indigo-400 shadow-sm'
-                      : 'bg-white text-indigo-600 shadow-sm'
-                    : isDark
-                    ? 'text-slate-400 hover:text-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Tracker Studio</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchTab('libretto')}
-                aria-label="Voti Blocchi"
-                className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  activeTab === 'libretto'
-                    ? isDark
-                      ? 'bg-slate-900 text-indigo-400 shadow-sm'
-                      : 'bg-white text-indigo-600 shadow-sm'
-                    : isDark
-                    ? 'text-slate-400 hover:text-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <GraduationCap className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Voti Blocchi</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchTab('tirocinio')}
-                aria-label="Tirocini"
-                className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  activeTab === 'tirocinio'
-                    ? isDark
-                      ? 'bg-slate-900 text-indigo-400 shadow-sm'
-                      : 'bg-white text-indigo-600 shadow-sm'
-                    : isDark
-                    ? 'text-slate-400 hover:text-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Stethoscope className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Tirocini</span>
-              </button>
-            </div>
-
+          {/* RIGA 1 DESTRA: CLOUD SYNC + TEMA CHIARO/SCURO */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 lg:order-3">
             <button
               type="button"
               onClick={() => setShowCloudModal(true)}
-              className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
                 cloudSession?.access_token
                   ? cloudStatus === 'error'
                     ? isDark
-                      ? 'bg-rose-950/70 text-rose-300 border-rose-800'
-                      : 'bg-rose-50 text-rose-700 border-rose-200'
+                      ? 'bg-rose-950/70 border-rose-800 text-rose-300'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
                     : isDark
-                    ? 'bg-emerald-950/70 text-emerald-300 border-emerald-800/80'
-                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    ? 'bg-emerald-950/60 border-emerald-800/80 text-emerald-300 hover:bg-emerald-950'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
                   : isDark
-                  ? 'text-slate-300 bg-slate-800 hover:bg-slate-700 border-slate-700'
-                  : 'text-slate-700 bg-white hover:bg-slate-50 border-slate-200'
+                  ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
               }`}
-              title="Sincronizzazione Cloud"
+              title={
+                cloudSession?.access_token
+                  ? `Sincronizzato (${cloudSession.user?.email || 'Account'})`
+                  : 'Attiva sincronizzazione multi-dispositivo (MacBook / iPad)'
+              }
             >
-              {cloudSession?.access_token ? (
-                cloudStatus === 'syncing' ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : cloudStatus === 'error' ? (
-                  <CloudOff className="w-3.5 h-3.5" />
-                ) : (
-                  <Cloud className="w-3.5 h-3.5" />
-                )
-              ) : (
+              {cloudStatus === 'syncing' ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-400" />
+              ) : cloudSession?.access_token ? (
                 <Cloud className="w-3.5 h-3.5" />
+              ) : (
+                <CloudOff className="w-3.5 h-3.5 opacity-70" />
               )}
-              <span className="hidden xl:inline">
-                {cloudSession?.access_token
-                  ? cloudStatus === 'syncing'
-                    ? 'Sync...'
-                    : 'Cloud'
+              <span className="hidden sm:inline">
+                {cloudStatus === 'syncing'
+                  ? 'Sync...'
+                  : cloudSession?.access_token
+                  ? 'Cloud'
                   : 'Sync'}
               </span>
             </button>
@@ -6520,17 +6717,17 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsDark((d) => !d)}
-              className={`p-2 rounded-xl border transition cursor-pointer shrink-0 ${
+              className={`h-8 w-8 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-xl border transition cursor-pointer shrink-0 ${
                 isDark
                   ? 'bg-slate-800 border-slate-700 text-amber-400 hover:bg-slate-700'
                   : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
               title={
-                isDark
-                  ? 'Passa alla modalità chiara'
-                  : 'Passa alla modalità scura'
+                isDark ? 'Passa alla modalità chiara' : 'Passa alla modalità scura'
               }
-              aria-label="Cambia tema chiaro/scuro"
+              aria-label={
+                isDark ? 'Passa alla modalità chiara' : 'Passa alla modalità scura'
+              }
             >
               {isDark ? (
                 <Sun className="w-4 h-4" />
@@ -6540,551 +6737,192 @@ export default function App() {
             </button>
           </div>
 
-          {/* BLOCCO CONTROLLI CONTESTUALI DELLA TAB ATTIVA (RIGA 2 SU MOBILE, INLINE SU DESKTOP) */}
-          <div className="w-full lg:w-auto flex flex-wrap items-center justify-between lg:justify-end gap-1.5 sm:gap-2 order-3 lg:order-2 pt-1.5 lg:pt-0 border-t lg:border-t-0 border-slate-200/60 dark:border-slate-800/80">
-            {activeTab === 'tracker' && (
-              <>
-                <select
-                  aria-label="Seleziona esame"
-                  value={activeExam.id}
-                  onChange={(e) => {
-                    setIsRenamingHeader(false);
-                    setState((prev) => ({
-                      ...prev,
-                      activeExamId: e.target.value,
-                    }));
-                  }}
-                  className={`flex-1 sm:flex-none min-w-[140px] max-w-[230px] sm:max-w-[240px] truncate rounded-xl border pl-3 pr-8 py-2 sm:py-1.5 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer ${
-                    isDark
-                      ? 'bg-slate-800 border-slate-700 text-slate-100'
-                      : 'bg-slate-50 border-slate-300 text-slate-800'
-                  }`}
-                >
-                  {state.exams.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      {ex.name || 'Esame senza nome'}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleCreateExam}
-                    className="inline-flex items-center gap-1 px-3 py-2 sm:py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-medium shadow-sm transition cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Nuovo</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleDuplicateExam}
-                    className={`inline-flex items-center gap-1 p-2 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
-                      isDark
-                        ? 'text-slate-200 bg-slate-800 hover:bg-slate-700 border-slate-700'
-                        : 'text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-200'
-                    }`}
-                    title="Duplica piano esame"
-                  >
-                    <Copy className="w-4 h-4" />
-                    <span className="hidden md:inline">Duplica</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsReorderMode((v) => !v)}
-                    className={`inline-flex items-center gap-1 p-2 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
-                      isReorderMode
-                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                        : isDark
-                        ? 'text-slate-200 bg-slate-800 hover:bg-slate-700 border-slate-700'
-                        : 'text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-200'
-                    }`}
-                    title="Riordina le sezioni"
-                  >
-                    <LayoutGrid className="w-4 h-4" />
-                    <span className="hidden md:inline">
-                      {isReorderMode ? 'Fine' : 'Layout'}
-                    </span>
-                  </button>
-
-                  {isCustomLayout && (
-                    <button
-                      type="button"
-                      onClick={handleResetLayout}
-                      className={`inline-flex items-center gap-1 p-2 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
-                        isDark
-                          ? 'text-slate-300 bg-slate-800 hover:bg-slate-700 border-slate-700'
-                          : 'text-slate-700 bg-white hover:bg-slate-50 border-slate-200'
-                      }`}
-                      title="Ripristina disposizione standard"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-
-                  {undoStack.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleUndo}
-                      className={`inline-flex items-center gap-1 p-2 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
-                        isDark
-                          ? 'text-amber-300 bg-amber-950/60 hover:bg-amber-900/70 border-amber-800/80'
-                          : 'text-amber-700 bg-amber-50 hover:bg-amber-100 border-amber-200'
-                      }`}
-                      title="Annulla ultima modifica"
-                    >
-                      <Undo2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
-
-            {activeTab === 'libretto' && (
-              <div className="flex items-center gap-1.5 ml-auto">
-                <button
-                  type="button"
-                  onClick={() => setIsBlockReorderMode((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
-                    isBlockReorderMode
-                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                      : isDark
-                      ? 'text-slate-200 bg-slate-800 hover:bg-slate-700 border-slate-700'
-                      : 'text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-200'
-                  }`}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  <span>
-                    {isBlockReorderMode ? 'Fine Ordine' : 'Ordina Blocchi'}
-                  </span>
-                </button>
-
-                {undoStack.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleUndo}
-                    className={`inline-flex items-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
-                      isDark
-                        ? 'text-amber-300 bg-amber-950/60 hover:bg-amber-900/70 border-amber-800/80'
-                        : 'text-amber-700 bg-amber-50 hover:bg-amber-100 border-amber-200'
-                    }`}
-                  >
-                    <Undo2 className="w-3.5 h-3.5" />
-                    <span>Annulla</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {activeTab === 'tirocinio' && undoStack.length > 0 && (
-              <button
-                type="button"
-                onClick={handleUndo}
-                className={`ml-auto inline-flex items-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
-                  isDark
-                    ? 'text-amber-300 bg-amber-950/60 hover:bg-amber-900/70 border-amber-800/80'
-                    : 'text-amber-700 bg-amber-50 hover:bg-amber-100 border-amber-200'
-                }`}
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-                <span>Annulla</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* --- MODALE SINCRONIZZAZIONE CLOUD MULTI-DISPOSITIVO --- */}
-      {showCloudModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-xs"
-          onClick={() => setShowCloudModal(false)}
-        >
-          <div
-            className={`w-full max-w-lg rounded-2xl border p-4 sm:p-6 shadow-2xl space-y-5 max-h-[90dvh] overflow-y-auto ${cardSurfaceClass}`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className={`p-2 rounded-xl ${indigoPillClass}`}>
-                  <Cloud className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2
-                    className={`text-base sm:text-lg font-bold ${
-                      isDark ? 'text-slate-100' : 'text-slate-900'
-                    }`}
-                  >
-                    Sincronizzazione Multi-Dispositivo
-                  </h2>
-                  <p
-                    className={`text-xs ${
-                      isDark ? 'text-slate-400' : 'text-slate-500'
-                    }`}
-                  >
-                    Accedi da PC, tablet o smartphone con gli stessi esami
-                    aggiornati
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCloudModal(false)}
-                className={`p-2 rounded-lg cursor-pointer ${
-                  isDark
-                    ? 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                    : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
-                }`}
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {cloudConflictPayload && (
-              <div
-                className={`rounded-xl border p-3.5 space-y-2.5 text-xs ${
-                  isDark
-                    ? 'bg-amber-950/50 border-amber-800 text-amber-100'
-                    : 'bg-amber-50 border-amber-200 text-amber-950'
-                }`}
-              >
-                <p className="font-bold">
-                  Trovati dati salvati sul tuo account Cloud!
-                </p>
-                <p>
-                  Vuoi scaricare gli esami dal Cloud su questo dispositivo,
-                  oppure sovrascrivere il Cloud con i dati attuali di questo
-                  browser?
-                </p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      applyRemotePayload(cloudConflictPayload);
-                      cloudSyncReadyRef.current = true;
-                      setCloudConflictPayload(null);
-                      setLastSyncedAt(getCurrentTimeStr());
-                    }}
-                    className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
-                  >
-                    Usa dati dal Cloud (Consigliato)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      cloudSyncReadyRef.current = true;
-                      setCloudConflictPayload(null);
-                      await pushToCloud();
-                    }}
-                    className={`px-3 py-2 rounded-lg font-semibold border cursor-pointer ${
-                      isDark
-                        ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                        : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100'
-                    }`}
-                  >
-                    Mantieni locali e carica sul Cloud
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {cloudSession?.access_token ? (
-              <div className="space-y-4">
-                <div
-                  className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
-                    isDark
-                      ? 'bg-emerald-950/35 border-emerald-800/70'
-                      : 'bg-emerald-50/70 border-emerald-200'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <p
-                      className={`text-xs font-bold uppercase tracking-wider ${
-                        isDark ? 'text-emerald-400' : 'text-emerald-700'
-                      }`}
-                    >
-                      Account Connesso
-                    </p>
-                    <p
-                      className={`text-sm font-semibold truncate ${
-                        isDark ? 'text-slate-100' : 'text-slate-900'
-                      }`}
-                    >
-                      {cloudSession.user?.email || 'Utente autenticato'}
-                    </p>
-                    {lastSyncedAt && (
-                      <p
-                        className={`text-[11px] mt-0.5 ${
-                          isDark ? 'text-slate-400' : 'text-slate-500'
-                        }`}
-                      >
-                        Ultima sincronizzazione alle {lastSyncedAt}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => pullFromCloud(cloudSession, false)}
-                      disabled={cloudStatus === 'syncing'}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer disabled:opacity-50 ${
-                        isDark
-                          ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <RefreshCw
-                        className={`w-3.5 h-3.5 ${
-                          cloudStatus === 'syncing' ? 'animate-spin' : ''
-                        }`}
-                      />
-                      Sincronizza ora
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCloudLogout}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
-                        isDark
-                          ? 'bg-rose-950/60 border-rose-800/70 text-rose-300 hover:bg-rose-900/70'
-                          : 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
-                      }`}
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      Esci
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleCloudAuthSubmit} className="space-y-4">
-                <div
-                  className={`grid grid-cols-2 gap-1 p-1 rounded-xl ${
-                    isDark ? 'bg-slate-800' : 'bg-slate-100'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('login');
-                      setCloudMessage('');
-                    }}
-                    className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      authMode === 'login'
-                        ? isDark
-                          ? 'bg-slate-900 text-indigo-400 shadow-sm'
-                          : 'bg-white text-indigo-600 shadow-sm'
-                        : isDark
-                        ? 'text-slate-400'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    Accedi
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('signup');
-                      setCloudMessage('');
-                    }}
-                    className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      authMode === 'signup'
-                        ? isDark
-                          ? 'bg-slate-900 text-indigo-400 shadow-sm'
-                          : 'bg-white text-indigo-600 shadow-sm'
-                        : isDark
-                        ? 'text-slate-400'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    Crea Account
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      className={`block text-xs font-semibold mb-1 ${
-                        isDark ? 'text-slate-300' : 'text-slate-600'
-                      }`}
-                    >
-                      Email
-                    </label>
-                    <input
-                      type="email"
-                      placeholder="nome@email.com"
-                      value={authEmail}
-                      onChange={(e) => setAuthEmail(e.target.value)}
-                      required
-                      className={`w-full rounded-xl border px-3 py-2 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
-                    />
-                  </div>
-                  <div>
-                    <label
-                      className={`block text-xs font-semibold mb-1 ${
-                        isDark ? 'text-slate-300' : 'text-slate-600'
-                      }`}
-                    >
-                      Password
-                    </label>
-                    <input
-                      type="password"
-                      placeholder="Minimo 6 caratteri"
-                      value={authPassword}
-                      onChange={(e) => setAuthPassword(e.target.value)}
-                      required
-                      className={`w-full rounded-xl border px-3 py-2 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvancedServerConfig((v) => !v)}
-                    className={`text-[11px] font-semibold underline cursor-pointer ${
-                      isDark
-                        ? 'text-slate-400 hover:text-slate-200'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    {showAdvancedServerConfig
-                      ? 'Nascondi impostazioni server Supabase'
-                      : 'Impostazioni server Supabase (già configurato)'}
-                  </button>
-
-                  {showAdvancedServerConfig && (
-                    <div
-                      className={`mt-2 rounded-xl border p-3 space-y-2.5 ${subPanelClass}`}
-                    >
-                      <div>
-                        <label
-                          className={`block text-[11px] font-semibold mb-1 ${
-                            isDark ? 'text-slate-300' : 'text-slate-600'
-                          }`}
-                        >
-                          Supabase Project URL
-                        </label>
-                        <input
-                          type="url"
-                          placeholder="https://xyzcompany.supabase.co"
-                          value={cloudUrl}
-                          onChange={(e) => setCloudUrl(e.target.value)}
-                          className={`w-full rounded-lg border px-2.5 py-1.5 text-xs ${inputSurfaceClass}`}
-                        />
-                      </div>
-                      <div>
-                        <label
-                          className={`block text-[11px] font-semibold mb-1 ${
-                            isDark ? 'text-slate-300' : 'text-slate-600'
-                          }`}
-                        >
-                          Supabase Anon Public Key
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
-                          value={cloudAnonKey}
-                          onChange={(e) => setCloudAnonKey(e.target.value)}
-                          className={`w-full rounded-lg border px-2.5 py-1.5 text-xs ${inputSurfaceClass}`}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
-                >
-                  {authLoading
-                    ? 'Connessione in corso...'
-                    : authMode === 'login'
-                    ? 'Accedi e Sincronizza'
-                    : 'Registrati e Sincronizza'}
-                </button>
-              </form>
-            )}
-
-            {cloudMessage && (
-              <p
-                className={`text-xs font-medium px-3 py-2 rounded-xl border ${
-                  cloudMessage.includes('successo')
-                    ? isDark
-                      ? 'bg-emerald-950/60 border-emerald-800 text-emerald-300'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : isDark
-                    ? 'bg-rose-950/60 border-rose-800 text-rose-300'
-                    : 'bg-rose-50 border-rose-200 text-rose-700'
-                }`}
-              >
-                {cloudMessage}
-              </p>
-            )}
-
+          {/* RIGA 2 SU MOBILE / CENTRO-DESTRA SU DESKTOP: SWITCHER 3 SCHERMATE */}
+          <div className="w-full lg:w-auto flex items-center justify-between lg:justify-end gap-2 lg:order-2">
             <div
-              className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 ${
-                isDark ? 'border-slate-800' : 'border-slate-100'
+              className={`grid grid-cols-3 lg:inline-flex w-full lg:w-auto rounded-xl p-1 border shrink-0 ${
+                isDark
+                  ? 'bg-slate-800/90 border-slate-700'
+                  : 'bg-slate-100 border-slate-200/80'
               }`}
             >
-              <span
-                className={`text-xs font-medium ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
+              <button
+                type="button"
+                onClick={() => handleSwitchTab('tracker')}
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                  activeTab === 'tracker'
+                    ? isDark
+                      ? 'bg-slate-900 text-indigo-400 shadow-xs'
+                      : 'bg-white text-indigo-600 shadow-xs'
+                    : isDark
+                    ? 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Backup manuale su file (.json):
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleExportBackupFile}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
-                    isDark
-                      ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Esporta
-                </button>
-                <button
-                  type="button"
-                  onClick={() => importFileInputRef.current?.click()}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
-                    isDark
-                      ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Importa
-                </button>
-                <input
-                  ref={importFileInputRef}
-                  type="file"
-                  accept="application/json,.json"
-                  onChange={handleImportBackupFile}
-                  className="hidden"
-                />
-              </div>
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>Tracker</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchTab('libretto')}
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                  activeTab === 'libretto'
+                    ? isDark
+                      ? 'bg-slate-900 text-indigo-400 shadow-xs'
+                      : 'bg-white text-indigo-600 shadow-xs'
+                    : isDark
+                    ? 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                <span>Voti Blocchi</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchTab('tirocinio')}
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                  activeTab === 'tirocinio'
+                    ? isDark
+                      ? 'bg-slate-900 text-indigo-400 shadow-xs'
+                      : 'bg-white text-indigo-600 shadow-xs'
+                    : isDark
+                    ? 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Stethoscope className="w-3.5 h-3.5 shrink-0" />
+                <span>Tirocini</span>
+              </button>
             </div>
           </div>
         </div>
-      )}
 
-      {/* =====================================================================
-          PAGINA 1: TRACKER STUDIO (BURN-DOWN, SPACED REPETITION, POMODORO)
-         ===================================================================== */}
+        {/* BARRA SECONDARIA ESAMI (SOLO NEL TRACKER STUDIO) */}
+        {activeTab === 'tracker' && (
+          <div
+            className={`border-t px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 ${
+              isDark
+                ? 'border-slate-800/80 bg-slate-900/70'
+                : 'border-slate-100 bg-slate-50/70'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[200px]">
+              <select
+                value={activeExam.id}
+                onChange={(e) => {
+                  setIsRenamingHeader(false);
+                  setState((prev) => ({
+                    ...prev,
+                    activeExamId: e.target.value,
+                  }));
+                }}
+                aria-label="Seleziona esame"
+                className={`h-8 text-xs sm:text-sm font-semibold rounded-xl px-2.5 border focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer flex-1 sm:flex-initial sm:min-w-[180px] max-w-[260px] truncate ${
+                  isDark
+                    ? 'bg-slate-800 border-slate-700 text-slate-100'
+                    : 'bg-white border-slate-200 text-slate-800'
+                }`}
+              >
+                {state.exams.map((ex) => (
+                  <option key={ex.id} value={ex.id}>
+                    {ex.name || 'Esame senza nome'}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={handleCreateExam}
+                className="h-8 inline-flex items-center gap-1 px-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer shrink-0"
+                title="Crea nuovo esame"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Nuovo</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDuplicateExam}
+                className={`h-8 w-8 inline-flex items-center justify-center rounded-xl border transition cursor-pointer shrink-0 ${
+                  isDark
+                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                }`}
+                title="Duplica questo esame"
+                aria-label="Duplica questo esame"
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+
+              {undoStack.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  className={`h-8 inline-flex items-center gap-1 px-2.5 rounded-xl border text-xs font-medium transition cursor-pointer shrink-0 ${
+                    isDark
+                      ? 'bg-amber-950/70 hover:bg-amber-900/70 text-amber-300 border-amber-800/80'
+                      : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                  }`}
+                  title="Annulla ultima modifica"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Annulla</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleToggleAllTrackerSections}
+                className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer shrink-0 ${
+                  isDark
+                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+                title={
+                  areAllSectionsCollapsed
+                    ? 'Espandi tutte le sezioni'
+                    : 'Comprimi tutte le sezioni'
+                }
+              >
+                <ChevronsUpDown className="w-3.5 h-3.5" />
+                <span>
+                  {areAllSectionsCollapsed ? 'Espandi tutto' : 'Comprimi tutto'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsReorderMode((v) => !v)}
+                className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer shrink-0 ${
+                  isReorderMode
+                    ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                    : isDark
+                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}
+                title="Personalizza la disposizione delle sezioni"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {isReorderMode ? 'Fine' : 'Layout'}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* --- SCHERMATA 1: TRACKER STUDIO --- */}
       {activeTab === 'tracker' && (
-        <main className="w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5 sm:space-y-6">
+        <main className="w-full px-3 sm:px-6 lg:px-8 py-3.5 sm:py-5 space-y-3.5 sm:space-y-4">
           {isReorderMode && (
             <div
-              className={`rounded-2xl border p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 ${
+              className={`rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-sm ${
                 isDark
-                  ? 'bg-indigo-950/60 border-indigo-800/80 text-indigo-200'
+                  ? 'bg-indigo-950/60 border-indigo-800/80 text-indigo-100'
                   : 'bg-indigo-50 border-indigo-200 text-indigo-950'
               }`}
             >
@@ -7095,9 +6933,9 @@ export default function App() {
                   }`}
                 />
                 <span>
-                  <strong>Modalità riordino attiva:</strong> usa le frecce su/giù
-                  o sposta colonne su qualsiasi dispositivo, oppure trascina su
-                  desktop.
+                  <strong>Personalizza layout:</strong> usa le frecce (Su, Giù,
+                  Sposta colonna) in alto a destra su ogni riquadro oppure
+                  trascina da <GripVertical className="w-3.5 h-3.5 inline" />.
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -7105,329 +6943,320 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleResetLayout}
-                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
                       isDark
-                        ? 'bg-slate-900 border-indigo-700 text-indigo-300 hover:bg-slate-800'
+                        ? 'bg-slate-900 border-indigo-800 text-indigo-300 hover:bg-slate-800'
                         : 'bg-white border-indigo-200 text-indigo-700 hover:bg-indigo-100'
                     }`}
                   >
-                    Ripristina ordine standard
+                    Ripristina ordine predefinito
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setIsReorderMode(false)}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer"
                 >
-                  Fine
+                  Salva e chiudi
                 </button>
               </div>
             </div>
           )}
 
-          {/* 1. BANNER DINAMICO STATO MARCIA */}
+          {/* 1. BANNER DINAMICO COMPATTO */}
           <section
-            className={`rounded-2xl border p-4 sm:p-5 transition-all shadow-sm ${statusStyles.wrapper}`}
+            className={`rounded-2xl border p-3 sm:p-4 transition-colors duration-300 shadow-sm ${statusStyles.wrapper}`}
           >
-            <div className="flex items-start gap-3 sm:gap-4">
-              <div
-                className={`p-2 sm:p-2.5 rounded-xl shrink-0 mt-0.5 shadow-sm ${statusStyles.iconBg}`}
-              >
-                <StatusIcon className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="flex-1 min-w-0 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`text-[11px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full border ${statusStyles.badge}`}
-                  >
-                    {analytics.statusTitle}
-                  </span>
-                  <span className="text-xs opacity-80">
-                    Scadenza studio:{' '}
-                    <strong>{formatShortDate(analytics.studyDeadline)}</strong>{' '}
-                    ({analytics.safeReviewDays} gg ripasso finale)
-                  </span>
-                </div>
-                <h2
-                  className={`text-base sm:text-xl font-extrabold leading-snug ${statusStyles.headlineColor}`}
-                >
-                  {analytics.statusHeadline}
-                </h2>
-                <p
-                  className={`text-xs sm:text-sm leading-relaxed ${statusStyles.detailColor}`}
-                >
-                  {analytics.statusDetail}
-                </p>
-              </div>
-            </div>
-          </section>
-
-          {/* 2. KPI DASHBOARD */}
-          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div
-              className={`rounded-2xl border p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
-            >
-              <div className="flex items-center justify-between">
-                <span
-                  className={`text-xs font-semibold uppercase tracking-wider ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Avanzamento
-                </span>
-                <Target
-                  className={`w-4 h-4 ${
-                    isDark ? 'text-indigo-400' : 'text-indigo-500'
-                  }`}
-                />
-              </div>
-              <div className="my-2">
-                <div className="flex items-baseline gap-2">
-                  <span
-                    className={`text-2xl font-extrabold ${
-                      isDark ? 'text-slate-50' : 'text-slate-900'
-                    }`}
-                  >
-                    {analytics.completedPages}
-                  </span>
-                  <span
-                    className={`text-sm font-medium ${
-                      isDark ? 'text-slate-400' : 'text-slate-400'
-                    }`}
-                  >
-                    / {analytics.totalPages} pag
-                  </span>
-                </div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
                 <div
-                  className={`w-full h-2 rounded-full mt-2 overflow-hidden ${
-                    isDark ? 'bg-slate-800' : 'bg-slate-100'
-                  }`}
+                  className={`p-2 rounded-xl shrink-0 shadow-sm mt-0.5 ${statusStyles.iconBg}`}
                 >
-                  <div
-                    className="h-full bg-indigo-600 rounded-full transition-all duration-500"
-                    style={{ width: `${analytics.completionPct}%` }}
-                  />
+                  <StatusIcon className="w-5 h-5" />
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border ${statusStyles.badge}`}
+                    >
+                      {analytics.statusTitle}
+                    </span>
+                    <span
+                      className={`text-[11px] font-medium ${
+                        isDark ? 'text-slate-400' : 'text-slate-600'
+                      }`}
+                    >
+                      Appello: {formatShortDate(activeExam.examDate)} • Fine
+                      lettura: {formatShortDate(analytics.studyDeadline)}
+                    </span>
+                  </div>
+                  <h2
+                    className={`text-sm sm:text-base font-bold leading-snug ${statusStyles.headlineColor}`}
+                  >
+                    {analytics.statusHeadline}
+                  </h2>
+                  <p
+                    className={`text-xs leading-relaxed ${statusStyles.detailColor}`}
+                  >
+                    {analytics.statusDetail}
+                  </p>
                 </div>
               </div>
-              <p
-                className={`text-xs ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
+
+              <div
+                className={`shrink-0 flex sm:flex-col items-center sm:items-end justify-between sm:justify-center rounded-xl px-3 py-2 border backdrop-blur-xs gap-2 sm:gap-0.5 ${
+                  isDark
+                    ? 'bg-slate-900/80 border-slate-700/80'
+                    : 'bg-white/80 border-black/5'
                 }`}
               >
-                <strong
-                  className={isDark ? 'text-slate-200' : 'text-slate-700'}
-                >
-                  {analytics.completionPct.toFixed(1)}%
-                </strong>{' '}
-                completato · Restano{' '}
-                <strong
-                  className={isDark ? 'text-slate-200' : 'text-slate-700'}
-                >
-                  {analytics.remainingPages}
-                </strong>{' '}
-                pag
-              </p>
-            </div>
-
-            <div
-              className={`rounded-2xl border p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
-            >
-              <div className="flex items-center justify-between">
                 <span
-                  className={`text-xs font-semibold uppercase tracking-wider ${
+                  className={`text-[10px] font-semibold uppercase tracking-wide ${
                     isDark ? 'text-slate-400' : 'text-slate-500'
                   }`}
                 >
                   Ritmo Richiesto
                 </span>
-                <Clock className="w-4 h-4 text-rose-500" />
-              </div>
-              <div className="my-2">
-                <div className="flex items-baseline gap-1.5">
+                <div className="flex items-baseline gap-1">
                   <span
-                    className={`text-2xl font-extrabold ${
-                      analytics.newRequiredPace >
-                      analytics.initialMinPace * 1.15
-                        ? isDark
-                          ? 'text-rose-400'
-                          : 'text-rose-600'
-                        : isDark
-                        ? 'text-slate-50'
-                        : 'text-slate-900'
+                    className={`text-xl sm:text-2xl font-black tracking-tight ${
+                      isDark ? 'text-slate-100' : 'text-slate-900'
                     }`}
                   >
                     {analytics.newRequiredPace.toFixed(1)}
                   </span>
                   <span
-                    className={`text-sm font-medium ${
-                      isDark ? 'text-slate-400' : 'text-slate-400'
+                    className={`text-xs font-semibold ${
+                      isDark ? 'text-slate-400' : 'text-slate-600'
                     }`}
                   >
-                    pag/giorno
+                    pag/gg
                   </span>
                 </div>
               </div>
-              <p
-                className={`text-xs ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                Minimo iniziale:{' '}
-                <strong
-                  className={isDark ? 'text-slate-200' : 'text-slate-700'}
-                >
-                  {analytics.initialMinPace.toFixed(1)}
-                </strong>{' '}
-                pag/gg
-              </p>
             </div>
+          </section>
 
+          {/* 2. RIEPILOGO NUMERICO (4 KPI COMPATTATE) */}
+          <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
             <div
-              className={`rounded-2xl border p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+              className={`rounded-2xl border p-3 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span
-                  className={`text-xs font-semibold uppercase tracking-wider ${
+                  className={`text-[11px] font-semibold uppercase tracking-wide ${
                     isDark ? 'text-slate-400' : 'text-slate-500'
                   }`}
                 >
-                  Pagine Oggi (In Pari)
+                  Pagine Completate
                 </span>
-                <CheckCircle2
+                <span
+                  className={`text-xs font-bold px-2 py-0.5 rounded-full ${indigoPillClass}`}
+                >
+                  {analytics.completionPct.toFixed(0)}%
+                </span>
+              </div>
+              <div className="mt-1 flex items-baseline gap-1.5">
+                <span
+                  className={`text-xl sm:text-2xl font-extrabold ${
+                    isDark ? 'text-slate-100' : 'text-slate-900'
+                  }`}
+                >
+                  {analytics.completedPages}
+                </span>
+                <span
+                  className={`text-xs font-medium ${
+                    isDark ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  / {analytics.totalPages} pag
+                </span>
+              </div>
+              <div
+                className={`mt-2 w-full h-1.5 rounded-full overflow-hidden ${
+                  isDark ? 'bg-slate-800' : 'bg-slate-100'
+                }`}
+              >
+                <div
+                  className="bg-indigo-600 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${analytics.completionPct}%` }}
+                />
+              </div>
+            </div>
+
+            <div
+              className={`rounded-2xl border p-3 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`text-[11px] font-semibold uppercase tracking-wide ${
+                    isDark ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  Da Fare Oggi
+                </span>
+                <Target
                   className={`w-4 h-4 ${
-                    analytics.catchUpPagesToday === 0
-                      ? 'text-emerald-500'
-                      : 'text-amber-500'
+                    analytics.remainingPages === 0
+                      ? isDark
+                        ? 'text-emerald-400'
+                        : 'text-emerald-600'
+                      : analytics.catchUpPagesToday === 0
+                      ? isDark
+                        ? 'text-emerald-400'
+                        : 'text-emerald-600'
+                      : isDark
+                      ? 'text-amber-400'
+                      : 'text-amber-600'
                   }`}
                 />
               </div>
-              <div className="my-2">
-                <div className="flex items-baseline gap-1.5">
-                  <span
-                    className={`text-2xl font-extrabold ${
-                      analytics.catchUpPagesToday === 0
-                        ? isDark
-                          ? 'text-emerald-400'
-                          : 'text-emerald-600'
-                        : isDark
-                        ? 'text-amber-400'
-                        : 'text-amber-600'
-                    }`}
-                  >
-                    {analytics.catchUpPagesToday}
-                  </span>
-                  <span
-                    className={`text-sm font-medium ${
-                      isDark ? 'text-slate-400' : 'text-slate-400'
-                    }`}
-                  >
-                    pag da fare
-                  </span>
-                </div>
+              <div className="mt-1 flex items-baseline gap-1.5">
+                <span
+                  className={`text-xl sm:text-2xl font-extrabold ${
+                    analytics.remainingPages === 0 ||
+                    analytics.catchUpPagesToday === 0
+                      ? isDark
+                        ? 'text-emerald-400'
+                        : 'text-emerald-600'
+                      : isDark
+                      ? 'text-amber-400'
+                      : 'text-amber-600'
+                  }`}
+                >
+                  {analytics.remainingPages === 0
+                    ? '0'
+                    : analytics.catchUpPagesToday}
+                </span>
+                <span
+                  className={`text-xs font-medium ${
+                    isDark ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  pag
+                </span>
               </div>
               <p
-                className={`text-xs ${
+                className={`mt-1 text-[11px] truncate ${
                   isDark ? 'text-slate-400' : 'text-slate-500'
                 }`}
               >
-                {analytics.remainingPages === 0 ? (
-                  'Programma completato al 100%!'
-                ) : analytics.catchUpPagesToday === 0 ? (
-                  <>
-                    Sei in pari!{' '}
-                    {analytics.aheadPagesToday > 0 && (
-                      <strong
-                        className={
-                          isDark ? 'text-emerald-400' : 'text-emerald-700'
-                        }
-                      >
-                        (+{analytics.aheadPagesToday} pag di vantaggio)
-                      </strong>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    Fatte oggi:{' '}
-                    <strong
-                      className={isDark ? 'text-slate-200' : 'text-slate-700'}
-                    >
-                      {analytics.todayLoggedPages}
-                    </strong>
-                    {analytics.todayIdealQuota > 0 && (
-                      <>
-                        {' '}
-                        · Quota base:{' '}
-                        <strong
-                          className={
-                            isDark ? 'text-slate-200' : 'text-slate-700'
-                          }
-                        >
-                          {Math.ceil(analytics.todayIdealQuota)}
-                        </strong>
-                      </>
-                    )}
-                  </>
-                )}
+                {analytics.remainingPages === 0
+                  ? 'Programma completato!'
+                  : analytics.catchUpPagesToday === 0
+                  ? analytics.aheadPagesToday > 0
+                    ? `In pari (+${analytics.aheadPagesToday} pag di scorta)`
+                    : 'In pari con la tabella!'
+                  : analytics.todayLoggedPages > 0
+                  ? `Fatte oggi: ${analytics.todayLoggedPages} pag`
+                  : analytics.isTodayRestDay
+                  ? 'Giorno di pausa (recupero)'
+                  : `Quota oggi: ${Math.ceil(analytics.todayIdealQuota)} pag`}
               </p>
             </div>
 
             <div
-              className={`rounded-2xl border p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+              className={`rounded-2xl border p-3 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span
-                  className={`text-xs font-semibold uppercase tracking-wider ${
+                  className={`text-[11px] font-semibold uppercase tracking-wide ${
                     isDark ? 'text-slate-400' : 'text-slate-500'
                   }`}
                 >
-                  Giorni Rimanenti
+                  Giorni All&apos;Appello
                 </span>
-                <Calendar className="w-4 h-4 text-amber-500" />
+                <Calendar
+                  className={`w-4 h-4 ${
+                    isDark ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                />
               </div>
-              <div className="my-2">
-                <div className="flex items-baseline gap-1.5">
-                  <span
-                    className={`text-2xl font-extrabold ${
-                      isDark ? 'text-slate-50' : 'text-slate-900'
-                    }`}
-                  >
-                    {analytics.remainingUsefulDays}
-                  </span>
-                  <span
-                    className={`text-sm font-medium ${
-                      isDark ? 'text-slate-400' : 'text-slate-400'
-                    }`}
-                  >
-                    giorni utili
-                  </span>
-                </div>
+              <div className="mt-1 flex items-baseline gap-1.5">
+                <span
+                  className={`text-xl sm:text-2xl font-extrabold ${
+                    isDark ? 'text-slate-100' : 'text-slate-900'
+                  }`}
+                >
+                  {analytics.daysToExam}
+                </span>
+                <span
+                  className={`text-xs font-medium ${
+                    isDark ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  gg
+                </span>
               </div>
               <p
-                className={`text-xs ${
+                className={`mt-1 text-[11px] ${
                   isDark ? 'text-slate-400' : 'text-slate-500'
                 }`}
               >
+                Utili studio:{' '}
                 <strong
                   className={isDark ? 'text-slate-200' : 'text-slate-700'}
                 >
-                  {analytics.daysToExam}
-                </strong>{' '}
-                gg all&apos;appello (incl. pause/ripasso)
+                  {analytics.remainingUsefulDays} gg
+                </strong>
+              </p>
+            </div>
+
+            <div
+              className={`rounded-2xl border p-3 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`text-[11px] font-semibold uppercase tracking-wide ${
+                    isDark ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  Ritmo Reale vs Iniziale
+                </span>
+                <Clock
+                  className={`w-4 h-4 ${
+                    isDark ? 'text-indigo-400' : 'text-indigo-500'
+                  }`}
+                />
+              </div>
+              <div className="mt-1 flex items-baseline gap-1.5">
+                <span
+                  className={`text-xl sm:text-2xl font-extrabold ${
+                    isDark ? 'text-slate-100' : 'text-slate-900'
+                  }`}
+                >
+                  {analytics.realDailyAvg.toFixed(1)}
+                </span>
+                <span
+                  className={`text-xs font-medium ${
+                    isDark ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  pag/gg
+                </span>
+              </div>
+              <p
+                className={`mt-1 text-[11px] ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                Iniziale:{' '}
+                <strong
+                  className={isDark ? 'text-slate-200' : 'text-slate-700'}
+                >
+                  {analytics.initialMinPace.toFixed(1)} pag/gg
+                </strong>
               </p>
             </div>
           </section>
 
-          {/* 3. CORPO PRINCIPALE PERSONALIZZABILE */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+          {/* 3. GRIGLIA PRINCIPALE RIORDINABILE E CON SEZIONI A SCOMPARSA */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-4 items-start">
             {layout.left.length > 0 && (
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
-                  if (
-                    draggedSection &&
-                    (dragOverTarget?.col !== 'left' ||
-                      dragOverTarget?.index !== layout.left.length)
-                  ) {
+                  if (!dragOverTarget || dragOverTarget.col !== 'left') {
                     setDragOverTarget({
                       col: 'left',
                       index: layout.left.length,
@@ -7439,19 +7268,11 @@ export default function App() {
                   handleDropSection('left', layout.left.length);
                 }}
                 className={`${
-                  layout.right.length > 0 ? 'lg:col-span-8' : 'lg:col-span-12'
-                } space-y-5 sm:space-y-6 rounded-2xl transition-all ${
-                  draggedSection &&
-                  dragOverTarget?.col === 'left' &&
-                  dragOverTarget?.index === layout.left.length
-                    ? `ring-2 ring-indigo-500/70 ring-offset-4 ${
-                        isDark ? 'ring-offset-slate-950' : 'ring-offset-slate-50'
-                      }`
-                    : ''
-                }`}
+                  layout.right.length > 0 ? 'xl:col-span-8' : 'xl:col-span-12'
+                } space-y-3.5 sm:space-y-4 min-h-[120px]`}
               >
-                {layout.left.map((sectionId, idx) =>
-                  renderSection(sectionId, 'left', idx, layout.left.length)
+                {layout.left.map((secId, idx) =>
+                  renderSection(secId, 'left', idx, layout.left.length)
                 )}
               </div>
             )}
@@ -7460,11 +7281,7 @@ export default function App() {
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
-                  if (
-                    draggedSection &&
-                    (dragOverTarget?.col !== 'right' ||
-                      dragOverTarget?.index !== layout.right.length)
-                  ) {
+                  if (!dragOverTarget || dragOverTarget.col !== 'right') {
                     setDragOverTarget({
                       col: 'right',
                       index: layout.right.length,
@@ -7476,19 +7293,11 @@ export default function App() {
                   handleDropSection('right', layout.right.length);
                 }}
                 className={`${
-                  layout.left.length > 0 ? 'lg:col-span-4' : 'lg:col-span-12'
-                } space-y-5 sm:space-y-6 rounded-2xl transition-all ${
-                  draggedSection &&
-                  dragOverTarget?.col === 'right' &&
-                  dragOverTarget?.index === layout.right.length
-                    ? `ring-2 ring-indigo-500/70 ring-offset-4 ${
-                        isDark ? 'ring-offset-slate-950' : 'ring-offset-slate-50'
-                      }`
-                    : ''
-                }`}
+                  layout.left.length > 0 ? 'xl:col-span-4' : 'xl:col-span-12'
+                } space-y-3.5 sm:space-y-4 min-h-[120px]`}
               >
-                {layout.right.map((sectionId, idx) =>
-                  renderSection(sectionId, 'right', idx, layout.right.length)
+                {layout.right.map((secId, idx) =>
+                  renderSection(secId, 'right', idx, layout.right.length)
                 )}
               </div>
             )}
@@ -7496,53 +7305,40 @@ export default function App() {
         </main>
       )}
 
-      {/* =====================================================================
-          PAGINA 2: VOTI BLOCCHI (1° - 6° ANNO MEDICINA)
-         ===================================================================== */}
+      {/* --- SCHERMATA 2: VOTI BLOCCHI (1° - 6° ANNO MEDICINA) --- */}
       {activeTab === 'libretto' && (
-        <main className="w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5 sm:space-y-6">
-          {isBlockReorderMode && (
-            <div
-              className={`rounded-2xl border p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 ${
-                isDark
-                  ? 'bg-indigo-950/60 border-indigo-800/80 text-indigo-200'
-                  : 'bg-indigo-50 border-indigo-200 text-indigo-950'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 text-xs sm:text-sm">
-                <LayoutGrid
-                  className={`w-4 h-4 shrink-0 ${
-                    isDark ? 'text-indigo-400' : 'text-indigo-600'
+        <main className="w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-5">
+          <section
+            className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm space-y-3 ${cardSurfaceClass}`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2
+                  className={`text-sm sm:text-base font-bold ${
+                    isDark ? 'text-slate-100' : 'text-slate-900'
                   }`}
-                />
-                <span>
-                  <strong>Modalità riordino blocchi attiva:</strong> usa le
-                  frecce su/giù per ordinare i blocchi del{' '}
-                  <strong>{selectedMedYear}° Anno</strong>, oppure trascinali
-                  su desktop.
-                </span>
+                >
+                  Anno di Corso (Medicina e Chirurgia)
+                </h2>
+                <p
+                  className={`text-xs ${
+                    isDark ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  Seleziona un anno per visualizzare, riordinare o aggiungere i
+                  blocchi d&apos;esame
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsBlockReorderMode(false)}
-                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition cursor-pointer"
+              <span
+                className={`text-xs font-semibold px-2.5 py-1 rounded-xl ${indigoPillClass}`}
               >
-                Fine
-              </button>
+                {selectedMedYear}° Anno selezionato
+              </span>
             </div>
-          )}
 
-          {/* SELETTORE ANNI 1° - 6° */}
-          <section className="flex flex-wrap items-center justify-between gap-3">
-            <div
-              className={`grid grid-cols-3 sm:inline-flex rounded-2xl p-1 sm:p-1.5 border w-full sm:w-auto gap-1 sm:gap-0 ${
-                isDark
-                  ? 'bg-slate-900 border-slate-800'
-                  : 'bg-white border-slate-200 shadow-xs'
-              }`}
-            >
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
               {[1, 2, 3, 4, 5, 6].map((yr) => {
-                const countBlocks = (medYears[yr] || []).length;
+                const yrBlocks = medYears[yr] || [];
                 const active = selectedMedYear === yr;
                 return (
                   <button
@@ -7551,138 +7347,202 @@ export default function App() {
                     onClick={() => {
                       setSelectedMedYear(yr);
                       setEditingBlockId(null);
-                      setDraggedBlockId(null);
-                      setDragOverBlockIdx(null);
+                      setIsBlockReorderMode(false);
                     }}
-                    className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+                    className={`rounded-xl p-2.5 border text-left transition cursor-pointer flex flex-col justify-between ${
                       active
-                        ? 'bg-indigo-600 text-white shadow-sm'
+                        ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
                         : isDark
-                        ? 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                        ? 'bg-slate-800/70 border-slate-700/80 text-slate-200 hover:bg-slate-800'
+                        : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
                     }`}
                   >
-                    <span>{yr}° Anno</span>
-                    {countBlocks > 0 && (
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-sm sm:text-base font-extrabold">
+                        {yr}° Anno
+                      </span>
                       <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold ${
+                        className={`text-[11px] font-bold px-1.5 py-0.5 rounded-md ${
                           active
                             ? 'bg-white/20 text-white'
                             : isDark
-                            ? 'bg-slate-800 text-slate-300'
-                            : 'bg-slate-200/80 text-slate-700'
+                            ? 'bg-slate-700 text-slate-300'
+                            : 'bg-white text-slate-600 border border-slate-200'
                         }`}
                       >
-                        {countBlocks}
+                        {yrBlocks.length}
                       </span>
-                    )}
+                    </div>
+                    <span
+                      className={`text-[11px] mt-1 truncate ${
+                        active
+                          ? 'text-indigo-100'
+                          : isDark
+                          ? 'text-slate-400'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      {yrBlocks.length === 1
+                        ? '1 blocco'
+                        : `${yrBlocks.length} blocchi`}
+                    </span>
                   </button>
                 );
               })}
             </div>
-
-            {currentYearBlocks.length > 0 && (
-              <button
-                type="button"
-                onClick={handleToggleAllCurrentBlocks}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                  isDark
-                    ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
-                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-2xs'
-                }`}
-              >
-                <ChevronsUpDown className="w-3.5 h-3.5" />
-                <span>
-                  {areAllCurrentBlocksExpanded
-                    ? 'Chiudi tutti i blocchi'
-                    : 'Espandi tutti i blocchi'}
-                </span>
-              </button>
-            )}
           </section>
 
-          {/* AGGIUNGI NUOVO BLOCCO (ESAME INTEGRATO) */}
           <section
-            className={`rounded-2xl border p-4 sm:p-5 shadow-sm ${cardSurfaceClass}`}
+            className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm ${cardSurfaceClass}`}
           >
             <form
               onSubmit={handleAddMedBlock}
-              className="flex flex-col sm:flex-row sm:items-center gap-3"
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
             >
               <div className="flex-1">
-                <label
-                  className={`block text-xs font-semibold mb-1 ${
-                    isDark ? 'text-slate-300' : 'text-slate-600'
-                  }`}
-                >
-                  Nuovo Blocco / Corso Integrato ({selectedMedYear}° Anno)
-                </label>
+                <label className="sr-only">Nome nuovo blocco</label>
                 <input
                   type="text"
-                  placeholder="Es. Anatomia Umana, Fisiologia, Medicina di Laboratorio..."
+                  placeholder={`Nuovo blocco del ${selectedMedYear}° anno (es. Anatomia Umana, Patologia Generale...)`}
                   value={newBlockName}
                   onChange={(e) => setNewBlockName(e.target.value)}
                   required
-                  className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${inputMutedSurfaceClass}`}
+                  className={`w-full rounded-xl border px-3.5 py-2 text-sm font-medium ${inputMutedSurfaceClass}`}
                 />
               </div>
-              <div className="sm:pt-5">
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="submit"
-                  className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+                  className="flex-1 sm:flex-initial min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer shrink-0"
                 >
                   <Plus className="w-4 h-4" />
-                  Aggiungi Blocco
+                  <span>Aggiungi Blocco</span>
                 </button>
+
+                {currentYearBlocks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleToggleAllCurrentBlocks}
+                    className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0 ${
+                      isDark
+                        ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                    title={
+                      areAllCurrentBlocksExpanded
+                        ? 'Chiudi tutti i blocchi'
+                        : 'Apri tutti i blocchi'
+                    }
+                  >
+                    <ChevronsUpDown className="w-4 h-4" />
+                    <span className="hidden md:inline">
+                      {areAllCurrentBlocksExpanded
+                        ? 'Chiudi tutti'
+                        : 'Apri tutti'}
+                    </span>
+                  </button>
+                )}
+
+                {currentYearBlocks.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setIsBlockReorderMode((v) => !v)}
+                    className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0 ${
+                      isBlockReorderMode
+                        ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                        : isDark
+                        ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                    title="Riordina i blocchi di questo anno"
+                  >
+                    <LayoutGrid className="w-4 h-4" />
+                    <span className="hidden sm:inline">
+                      {isBlockReorderMode ? 'Fine' : 'Ordina'}
+                    </span>
+                  </button>
+                )}
               </div>
             </form>
+
+            {isBlockReorderMode && currentYearBlocks.length > 1 && (
+              <div
+                className={`mt-3 rounded-xl border p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                  isDark
+                    ? 'bg-indigo-950/60 border-indigo-800/80 text-indigo-100'
+                    : 'bg-indigo-50 border-indigo-200 text-indigo-950'
+                }`}
+              >
+                <span>
+                  Usa le frecce Su/Giù su ogni blocco oppure trascina dall&apos;icona{' '}
+                  <GripVertical className="w-3.5 h-3.5 inline" /> per cambiare
+                  l&apos;ordine.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsBlockReorderMode(false)}
+                  className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
+                >
+                  Salva ordine
+                </button>
+              </div>
+            )}
           </section>
 
-          {/* LISTA BLOCCHI DEL CORRENTE ANNO */}
           {currentYearBlocks.length === 0 ? (
             <div
-              className={`rounded-2xl border border-dashed p-10 text-center space-y-2 ${
+              className={`rounded-2xl border border-dashed p-8 text-center space-y-2 ${
                 isDark
                   ? 'border-slate-800 bg-slate-900/40 text-slate-400'
-                  : 'border-slate-200 bg-white text-slate-500'
+                  : 'border-slate-300 bg-white text-slate-500'
               }`}
             >
               <GraduationCap className="w-8 h-8 mx-auto opacity-50" />
               <p className="text-sm font-semibold">
-                Nessun blocco inserito per il {selectedMedYear}° Anno
+                Nessun blocco inserito per il {selectedMedYear}° anno
               </p>
-              <p className="text-xs opacity-80">
-                Crea il primo blocco qui sopra e aggiungi le materie con i
-                relativi CFU per calcolare il voto ponderato.
+              <p className="text-xs">
+                Aggiungi un blocco qui sopra e poi inserisci le singole materie
+                con i relativi CFU per calcolare automaticamente la media
+                ponderata del blocco.
               </p>
             </div>
           ) : (
-            <section className="space-y-4">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
               {currentYearBlocks.map((block, bIdx) => {
-                const subjects = block.subjects || [];
                 const isExpanded = Boolean(expandedBlocks[block.id]);
-                const totalBlockCfu = subjects.reduce(
-                  (acc, s) => acc + Number(s.cfu || 0),
+                const totalCfu = block.subjects.reduce(
+                  (acc, s) => acc + (Number(s.cfu) || 0),
                   0
                 );
-                const gradedSubjects = subjects.filter(
-                  (s) => s.grade !== null && s.grade !== ''
+                const gradedSubs = block.subjects.filter(
+                  (s) =>
+                    s.grade !== null &&
+                    s.grade !== '' &&
+                    Number(s.grade) >= 18
                 );
-                const gradedBlockCfu = gradedSubjects.reduce(
-                  (acc, s) => acc + Number(s.cfu || 0),
+                const gradedCfu = gradedSubs.reduce(
+                  (acc, s) => acc + (Number(s.cfu) || 0),
                   0
                 );
-                const weightedSum = gradedSubjects.reduce(
-                  (acc, s) => acc + Number(s.grade) * Number(s.cfu || 0),
+                const weightedSum = gradedSubs.reduce(
+                  (acc, s) =>
+                    acc + Number(s.grade) * (Number(s.cfu) || 0),
                   0
                 );
-                const exactAvg =
-                  gradedBlockCfu > 0 ? weightedSum / gradedBlockCfu : null;
-                const roundedBlockGrade =
-                  exactAvg !== null ? Math.round(exactAvg) : null;
-                const isAllGraded =
-                  subjects.length > 0 &&
-                  gradedSubjects.length === subjects.length;
+                const blockWeightedAvg =
+                  gradedCfu > 0 ? weightedSum / gradedCfu : null;
+                const blockRoundedGrade =
+                  blockWeightedAvg !== null
+                    ? Math.round(blockWeightedAvg)
+                    : null;
+                const allGraded =
+                  block.subjects.length > 0 &&
+                  gradedSubs.length === block.subjects.length;
+                const all30L =
+                  allGraded &&
+                  gradedSubs.every((s) => Number(s.grade) === 30 && s.lode);
 
                 const draft = newSubjectDrafts[block.id] || {
                   name: '',
@@ -7694,8 +7554,14 @@ export default function App() {
                 const isDropTargetBefore =
                   dragOverBlockIdx === bIdx && draggedBlockId !== block.id;
 
+                const blockOrderBtnClass = `p-1.5 rounded-lg disabled:opacity-30 disabled:pointer-events-none transition cursor-pointer ${
+                  isDark
+                    ? 'hover:bg-slate-700/80 hover:text-slate-100'
+                    : 'hover:bg-white hover:text-slate-900 hover:shadow-2xs'
+                }`;
+
                 return (
-                  <article
+                  <section
                     key={block.id}
                     draggable={blockDragReadyId === block.id}
                     onDragStart={(e) => {
@@ -7718,9 +7584,9 @@ export default function App() {
                       setDragOverBlockIdx(null);
                       setBlockDragReadyId(null);
                     }}
-                    className={`rounded-2xl border overflow-hidden shadow-sm transition-all duration-200 ${cardSurfaceClass} ${
-                      isBeingDragged ? 'opacity-45 scale-[0.99]' : ''
-                    } ${
+                    className={`rounded-2xl border shadow-sm transition-all ${cardSurfaceClass} ${
+                      isExpanded ? 'p-3.5 sm:p-4 space-y-3.5' : 'p-3 sm:p-3.5'
+                    } ${isBeingDragged ? 'opacity-45 scale-[0.99]' : ''} ${
                       isDropTargetBefore
                         ? `ring-2 ring-indigo-500 ring-offset-4 ${
                             isDark
@@ -7736,25 +7602,20 @@ export default function App() {
                         : ''
                     }`}
                   >
-                    {/* INTESTAZIONE BLOCCO */}
                     <div
-                      className={`p-3.5 sm:p-5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 ${
+                      className={`flex flex-wrap items-center justify-between gap-2.5 ${
                         isExpanded
-                          ? `border-b ${
-                              isDark
-                                ? 'border-slate-800 bg-slate-900'
-                                : 'border-slate-100 bg-white'
+                          ? `pb-3 border-b ${
+                              isDark ? 'border-slate-800' : 'border-slate-100'
                             }`
-                          : isDark
-                          ? 'bg-slate-900 hover:bg-slate-800/40'
-                          : 'bg-white hover:bg-slate-50/70'
+                          : ''
                       }`}
                     >
-                      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
                         <button
                           type="button"
                           onClick={() => toggleBlockExpanded(block.id)}
-                          className={`p-2 rounded-xl border transition cursor-pointer shrink-0 ${
+                          className={`p-1.5 rounded-xl border transition cursor-pointer shrink-0 ${
                             isDark
                               ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-white'
                               : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -7781,32 +7642,25 @@ export default function App() {
                               onChange={(e) =>
                                 setEditingBlockTitle(e.target.value)
                               }
-                              onBlur={() =>
-                                handleRenameMedBlock(selectedMedYear, block.id)
-                              }
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter')
                                   handleRenameMedBlock(
                                     selectedMedYear,
                                     block.id
                                   );
-                                if (e.key === 'Escape') setEditingBlockId(null);
+                                if (e.key === 'Escape')
+                                  setEditingBlockId(null);
                               }}
+                              className={`text-sm sm:text-base font-bold rounded-lg px-2.5 py-1 flex-1 ${inputSurfaceClass}`}
                               autoFocus
-                              className={`text-base font-bold border-b-2 border-indigo-600 bg-transparent focus:outline-none px-1 flex-1 ${
-                                isDark ? 'text-slate-50' : 'text-slate-900'
-                              }`}
                             />
                             <button
                               type="button"
                               onClick={() =>
                                 handleRenameMedBlock(selectedMedYear, block.id)
                               }
-                              className={`p-1.5 rounded cursor-pointer ${
-                                isDark
-                                  ? 'text-emerald-400 hover:bg-emerald-950/60'
-                                  : 'text-emerald-600 hover:bg-emerald-50'
-                              }`}
+                              className="p-1.5 rounded-lg bg-indigo-600 text-white cursor-pointer"
+                              title="Salva nome blocco"
                             >
                               <Check className="w-4 h-4" />
                             </button>
@@ -7816,9 +7670,9 @@ export default function App() {
                             onClick={() => toggleBlockExpanded(block.id)}
                             className="min-w-0 flex-1 cursor-pointer select-none"
                           >
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1.5">
                               <h3
-                                className={`text-sm sm:text-lg font-extrabold truncate ${
+                                className={`text-sm sm:text-base font-bold truncate ${
                                   isDark ? 'text-slate-100' : 'text-slate-900'
                                 }`}
                               >
@@ -7831,10 +7685,10 @@ export default function App() {
                                   setEditingBlockId(block.id);
                                   setEditingBlockTitle(block.name);
                                 }}
-                                className={`p-1.5 rounded cursor-pointer shrink-0 ${
+                                className={`p-1 rounded-lg transition cursor-pointer shrink-0 ${
                                   isDark
-                                    ? 'text-slate-500 hover:text-indigo-400'
-                                    : 'text-slate-400 hover:text-indigo-600'
+                                    ? 'text-slate-500 hover:text-slate-200 hover:bg-slate-800'
+                                    : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
                                 }`}
                                 title="Rinomina blocco"
                               >
@@ -7842,123 +7696,116 @@ export default function App() {
                               </button>
                             </div>
                             <p
-                              className={`text-xs ${
+                              className={`text-[11px] ${
                                 isDark ? 'text-slate-400' : 'text-slate-500'
                               }`}
                             >
-                              {subjects.length}{' '}
-                              {subjects.length === 1 ? 'materia' : 'materie'} ·{' '}
-                              <strong
-                                className={
-                                  isDark ? 'text-slate-200' : 'text-slate-700'
-                                }
-                              >
-                                {totalBlockCfu} CFU
-                              </strong>{' '}
-                              totali ({gradedBlockCfu} CFU valutati)
+                              {block.subjects.length}{' '}
+                              {block.subjects.length === 1
+                                ? 'materia'
+                                : 'materie'}{' '}
+                              • {totalCfu} CFU totali ({gradedCfu} CFU
+                              verbalizzati)
                             </p>
                           </div>
                         )}
                       </div>
 
-                      {/* BADGE VOTO FINALE DEL BLOCCO + CONTROLLI ORDINE + ELIMINA */}
-                      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 ml-auto">
-                        {exactAvg !== null ? (
-                          <div className="flex items-center gap-2">
-                            <div
-                              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border text-right ${
-                                isAllGraded
-                                  ? isDark
-                                    ? 'bg-emerald-950/65 border-emerald-800/80 text-emerald-200'
-                                    : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                                  : isDark
-                                  ? 'bg-indigo-950/65 border-indigo-800/80 text-indigo-200'
-                                  : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {blockWeightedAvg !== null ? (
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`px-2 py-1 rounded-xl text-[11px] font-semibold border ${
+                                isDark
+                                  ? 'bg-slate-800 border-slate-700 text-slate-300'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700'
                               }`}
+                              title="Media ponderata esatta sulle materie con voto"
                             >
-                              <div className="text-[10px] font-bold uppercase tracking-wider opacity-80">
-                                {isAllGraded ? 'Voto Blocco' : 'Parziale'}
-                              </div>
-                              <div className="text-sm sm:text-base font-black leading-tight">
-                                {roundedBlockGrade}/30{' '}
-                                <span className="text-xs font-semibold opacity-80">
-                                  ({exactAvg.toFixed(2)})
-                                </span>
-                              </div>
-                            </div>
+                              Media: {blockWeightedAvg.toFixed(2)}
+                            </span>
+                            <span
+                              className={`px-2.5 py-1 rounded-xl text-xs font-extrabold border ${
+                                allGraded
+                                  ? isDark
+                                    ? 'bg-emerald-950/75 text-emerald-300 border-emerald-800'
+                                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : indigoPillClass
+                              }`}
+                              title="Voto finale del blocco arrotondato"
+                            >
+                              {all30L ? '30L' : `${blockRoundedGrade}/30`}
+                            </span>
                           </div>
                         ) : (
                           <span
-                            className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border ${
+                            className={`px-2.5 py-1 rounded-xl text-xs font-semibold border ${
                               isDark
                                 ? 'bg-slate-800 border-slate-700 text-slate-400'
                                 : 'bg-slate-100 border-slate-200 text-slate-500'
                             }`}
                           >
-                            In attesa
+                            Nessun voto
                           </span>
                         )}
 
-                        <div
-                          role="group"
-                          aria-label="Ordine blocco"
-                          className={`inline-flex items-center gap-0.5 rounded-xl p-1 border transition-colors ${
-                            isBlockReorderMode
-                              ? isDark
-                                ? 'bg-indigo-950/80 border-indigo-700/90 text-indigo-300 shadow-xs'
-                                : 'bg-indigo-50/90 border-indigo-200 text-indigo-700 shadow-xs'
-                              : isDark
-                              ? 'bg-slate-800/80 border-slate-700/80 text-slate-400'
-                              : 'bg-slate-100/80 border-slate-200/80 text-slate-500'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => moveBlockUp(bIdx)}
-                            disabled={bIdx === 0}
-                            className={`p-2 sm:p-1.5 rounded-lg disabled:opacity-30 disabled:pointer-events-none transition cursor-pointer ${
-                              isDark
-                                ? 'hover:bg-slate-700/80 hover:text-slate-100'
-                                : 'hover:bg-white hover:text-slate-900'
+                        {currentYearBlocks.length > 1 && (
+                          <div
+                            role="group"
+                            aria-label="Controlli ordine blocco"
+                            className={`inline-flex items-center gap-0.5 rounded-xl p-0.5 border transition-colors shrink-0 ${
+                              isBlockReorderMode
+                                ? isDark
+                                  ? 'bg-indigo-950/80 border-indigo-700/90 text-indigo-300 shadow-xs'
+                                  : 'bg-indigo-50/90 border-indigo-200 text-indigo-700 shadow-xs'
+                                : isDark
+                                ? 'bg-slate-800/80 border-slate-700/80 text-slate-400'
+                                : 'bg-slate-100/80 border-slate-200/80 text-slate-500'
                             }`}
-                            title="Sposta blocco in alto"
                           >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => moveBlockDown(bIdx)}
-                            disabled={bIdx === currentYearBlocks.length - 1}
-                            className={`p-2 sm:p-1.5 rounded-lg disabled:opacity-30 disabled:pointer-events-none transition cursor-pointer ${
-                              isDark
-                                ? 'hover:bg-slate-700/80 hover:text-slate-100'
-                                : 'hover:bg-white hover:text-slate-900'
-                            }`}
-                            title="Sposta blocco in basso"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
-                          </button>
-                          <span
-                            onMouseDown={() => setBlockDragReadyId(block.id)}
-                            onMouseUp={() => setBlockDragReadyId(null)}
-                            onMouseLeave={() => setBlockDragReadyId(null)}
-                            className={`hidden md:inline-flex p-1.5 rounded-lg cursor-grab active:cursor-grabbing transition ${
-                              isDark
-                                ? 'hover:bg-slate-700/80 hover:text-slate-100'
-                                : 'hover:bg-white hover:text-slate-900'
-                            }`}
-                            title="Trascina per riordinare"
-                          >
-                            <GripVertical className="w-3.5 h-3.5" />
-                          </span>
-                        </div>
+                            <button
+                              type="button"
+                              onClick={() => moveBlockUp(bIdx)}
+                              disabled={bIdx === 0}
+                              className={blockOrderBtnClass}
+                              title="Sposta blocco in alto"
+                              aria-label="Sposta blocco in alto"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveBlockDown(bIdx)}
+                              disabled={bIdx === currentYearBlocks.length - 1}
+                              className={blockOrderBtnClass}
+                              title="Sposta blocco in basso"
+                              aria-label="Sposta blocco in basso"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <span
+                              onMouseDown={() => setBlockDragReadyId(block.id)}
+                              onMouseUp={() => setBlockDragReadyId(null)}
+                              onMouseLeave={() => setBlockDragReadyId(null)}
+                              className={`hidden md:inline-flex p-1.5 rounded-lg cursor-grab active:cursor-grabbing transition ${
+                                isDark
+                                  ? 'hover:bg-slate-700/80 hover:text-slate-100'
+                                  : 'hover:bg-white hover:text-slate-900'
+                              }`}
+                              title="Trascina per riordinare"
+                              aria-hidden="true"
+                            >
+                              <GripVertical className="w-3.5 h-3.5" />
+                            </span>
+                          </div>
+                        )}
 
                         <button
                           type="button"
                           onClick={() =>
                             handleDeleteMedBlock(selectedMedYear, block.id)
                           }
-                          className={`p-2 rounded-xl transition cursor-pointer ${
+                          className={`p-1.5 rounded-xl transition cursor-pointer ${
                             isDark
                               ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
                               : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
@@ -7970,197 +7817,177 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* CONTENUTO ESPANDIBILE DEL BLOCCO */}
                     {isExpanded && (
-                      <div className="p-4 sm:p-5 space-y-4">
-                        {subjects.length > 0 && (
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse text-sm min-w-[340px]">
-                              <thead>
-                                <tr
-                                  className={`border-b text-xs ${
+                      <>
+                        {block.subjects.length === 0 ? (
+                          <div
+                            className={`rounded-xl border border-dashed p-3.5 text-center text-xs ${
+                              isDark
+                                ? 'border-slate-800 text-slate-400 bg-slate-800/30'
+                                : 'border-slate-200 text-slate-500 bg-slate-50/50'
+                            }`}
+                          >
+                            Nessuna materia in questo blocco. Aggiungine una qui
+                            sotto.
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {block.subjects.map((sub) => {
+                              const selectVal =
+                                sub.grade === null || sub.grade === ''
+                                  ? ''
+                                  : Number(sub.grade) === 30 && sub.lode
+                                  ? '30L'
+                                  : String(sub.grade);
+
+                              return (
+                                <div
+                                  key={sub.id}
+                                  className={`rounded-xl border p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                                     isDark
-                                      ? 'border-slate-800 text-slate-400'
-                                      : 'border-slate-200 text-slate-500'
+                                      ? 'bg-slate-800/55 border-slate-700/80'
+                                      : 'bg-slate-50/80 border-slate-200/80'
                                   }`}
                                 >
-                                  <th className="py-2 font-semibold">
-                                    Materia / Modulo
-                                  </th>
-                                  <th className="py-2 font-semibold w-24">
-                                    CFU
-                                  </th>
-                                  <th className="py-2 font-semibold w-32">
-                                    Voto
-                                  </th>
-                                  <th className="py-2 font-semibold text-right w-14">
-                                    Azioni
-                                  </th>
-                                </tr>
-                              </thead>
-                              <tbody
-                                className={`divide-y ${
-                                  isDark
-                                    ? 'divide-slate-800/80'
-                                    : 'divide-slate-100'
-                                }`}
-                              >
-                                {subjects.map((sub) => {
-                                  const selectGradeVal =
-                                    sub.grade === null || sub.grade === ''
-                                      ? ''
-                                      : sub.grade === 30 && sub.lode
-                                      ? '30L'
-                                      : String(sub.grade);
-
-                                  return (
-                                    <tr
-                                      key={sub.id}
-                                      className={`transition ${
+                                  <div className="min-w-0 flex-1">
+                                    <input
+                                      type="text"
+                                      value={sub.name}
+                                      onChange={(e) =>
+                                        handleUpdateMedSubject(
+                                          selectedMedYear,
+                                          block.id,
+                                          sub.id,
+                                          { name: e.target.value }
+                                        )
+                                      }
+                                      className={`w-full bg-transparent text-xs sm:text-sm font-bold focus:outline-none truncate ${
                                         isDark
-                                          ? 'hover:bg-slate-800/45'
-                                          : 'hover:bg-slate-50/70'
+                                          ? 'text-slate-100'
+                                          : 'text-slate-900'
+                                      }`}
+                                    />
+                                  </div>
+
+                                  <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                                    <div className="flex items-center gap-1">
+                                      <input
+                                        type="number"
+                                        min="0.5"
+                                        max="40"
+                                        step="0.5"
+                                        value={sub.cfu}
+                                        onChange={(e) =>
+                                          handleUpdateMedSubject(
+                                            selectedMedYear,
+                                            block.id,
+                                            sub.id,
+                                            {
+                                              cfu: Math.max(
+                                                0.5,
+                                                Number(e.target.value) || 0.5
+                                              ),
+                                            }
+                                          )
+                                        }
+                                        className={`w-14 rounded-lg border px-2 py-1 text-xs font-bold text-center ${inputSurfaceClass}`}
+                                      />
+                                      <span
+                                        className={`text-[11px] font-semibold ${
+                                          isDark
+                                            ? 'text-slate-400'
+                                            : 'text-slate-500'
+                                        }`}
+                                      >
+                                        CFU
+                                      </span>
+                                    </div>
+
+                                    <select
+                                      value={selectVal}
+                                      onChange={(e) => {
+                                        const v = e.target.value;
+                                        if (v === '') {
+                                          handleUpdateMedSubject(
+                                            selectedMedYear,
+                                            block.id,
+                                            sub.id,
+                                            { grade: null, lode: false }
+                                          );
+                                        } else if (v === '30L') {
+                                          handleUpdateMedSubject(
+                                            selectedMedYear,
+                                            block.id,
+                                            sub.id,
+                                            { grade: 30, lode: true }
+                                          );
+                                        } else {
+                                          handleUpdateMedSubject(
+                                            selectedMedYear,
+                                            block.id,
+                                            sub.id,
+                                            { grade: Number(v), lode: false }
+                                          );
+                                        }
+                                      }}
+                                      aria-label={`Voto per ${sub.name}`}
+                                      className={`rounded-lg border px-2 py-1 text-xs font-bold cursor-pointer ${
+                                        selectVal !== ''
+                                          ? isDark
+                                            ? 'bg-indigo-950/80 border-indigo-700 text-indigo-300'
+                                            : 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                                          : inputSurfaceClass
                                       }`}
                                     >
-                                      <td className="py-2.5 pr-3">
-                                        <input
-                                          type="text"
-                                          value={sub.name}
-                                          onChange={(e) =>
-                                            handleUpdateMedSubject(
-                                              selectedMedYear,
-                                              block.id,
-                                              sub.id,
-                                              { name: e.target.value }
-                                            )
-                                          }
-                                          className={`w-full bg-transparent font-medium focus:outline-none focus:underline ${
-                                            isDark
-                                              ? 'text-slate-100'
-                                              : 'text-slate-900'
-                                          }`}
-                                        />
-                                      </td>
-                                      <td className="py-2.5 pr-3">
-                                        <input
-                                          type="number"
-                                          min="0.5"
-                                          max="40"
-                                          step="0.5"
-                                          value={sub.cfu}
-                                          onChange={(e) =>
-                                            handleUpdateMedSubject(
-                                              selectedMedYear,
-                                              block.id,
-                                              sub.id,
-                                              {
-                                                cfu: Math.max(
-                                                  0.5,
-                                                  Number(e.target.value) || 0.5
-                                                ),
-                                              }
-                                            )
-                                          }
-                                          className={`w-20 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${inputMutedSurfaceClass}`}
-                                        />
-                                      </td>
-                                      <td className="py-2.5 pr-3">
-                                        <select
-                                          value={selectGradeVal}
-                                          onChange={(e) => {
-                                            const v = e.target.value;
-                                            if (v === '') {
-                                              handleUpdateMedSubject(
-                                                selectedMedYear,
-                                                block.id,
-                                                sub.id,
-                                                { grade: null, lode: false }
-                                              );
-                                            } else if (v === '30L') {
-                                              handleUpdateMedSubject(
-                                                selectedMedYear,
-                                                block.id,
-                                                sub.id,
-                                                { grade: 30, lode: true }
-                                              );
-                                            } else {
-                                              handleUpdateMedSubject(
-                                                selectedMedYear,
-                                                block.id,
-                                                sub.id,
-                                                {
-                                                  grade: Number(v),
-                                                  lode: false,
-                                                }
-                                              );
-                                            }
-                                          }}
-                                          className={`w-28 rounded-lg border px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
-                                            selectGradeVal !== ''
-                                              ? isDark
-                                                ? 'bg-emerald-950/55 border-emerald-800 text-emerald-200'
-                                                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                                              : inputMutedSurfaceClass
-                                          }`}
-                                        >
-                                          <option value="">Da dare</option>
-                                          <option value="30L">30 e Lode</option>
-                                          {[
-                                            30, 29, 28, 27, 26, 25, 24, 23, 22,
-                                            21, 20, 19, 18,
-                                          ].map((g) => (
-                                            <option key={g} value={String(g)}>
-                                              {g}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </td>
-                                      <td className="py-2.5 text-right">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleDeleteMedSubject(
-                                              selectedMedYear,
-                                              block.id,
-                                              sub.id
-                                            )
-                                          }
-                                          className={`p-2 rounded-lg transition cursor-pointer ${
-                                            isDark
-                                              ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
-                                              : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-                                          }`}
-                                          title="Elimina materia"
-                                        >
-                                          <Trash2 className="w-4 h-4" />
-                                        </button>
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
+                                      <option value="">Da dare</option>
+                                      <option value="30L">30L</option>
+                                      {[
+                                        30, 29, 28, 27, 26, 25, 24, 23, 22, 21,
+                                        20, 19, 18,
+                                      ].map((g) => (
+                                        <option key={g} value={String(g)}>
+                                          {g}
+                                        </option>
+                                      ))}
+                                    </select>
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleDeleteMedSubject(
+                                          selectedMedYear,
+                                          block.id,
+                                          sub.id
+                                        )
+                                      }
+                                      className={`p-1 rounded-lg transition cursor-pointer ${
+                                        isDark
+                                          ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
+                                          : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
+                                      }`}
+                                      title="Rimuovi materia"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
 
-                        {/* FORM AGGIUNGI MATERIA AL BLOCCO */}
                         <form
                           onSubmit={(e) =>
                             handleAddMedSubject(e, selectedMedYear, block.id)
                           }
-                          className={`rounded-xl border p-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end ${subPanelClass}`}
+                          className={`pt-2 border-t grid grid-cols-1 sm:grid-cols-12 gap-2 items-center ${
+                            isDark ? 'border-slate-800' : 'border-slate-100'
+                          }`}
                         >
                           <div className="sm:col-span-6">
-                            <label
-                              className={`block text-[11px] font-semibold mb-1 ${
-                                isDark ? 'text-slate-300' : 'text-slate-600'
-                              }`}
-                            >
-                              Nuova Materia nel Blocco
-                            </label>
                             <input
                               type="text"
-                              placeholder="Es. Biochimica Clinica"
+                              placeholder="Nome materia (es. Biochimica)"
                               value={draft.name}
                               onChange={(e) =>
                                 setNewSubjectDrafts((prev) => ({
@@ -8172,24 +7999,17 @@ export default function App() {
                                 }))
                               }
                               required
-                              className={`w-full rounded-lg border px-3 py-2 text-xs sm:text-sm ${inputSurfaceClass}`}
+                              className={`w-full rounded-xl border px-3 py-1.5 text-xs ${inputMutedSurfaceClass}`}
                             />
                           </div>
-
-                          <div className="grid grid-cols-2 sm:contents gap-2.5">
+                          <div className="grid grid-cols-3 sm:contents gap-2">
                             <div className="sm:col-span-2">
-                              <label
-                                className={`block text-[11px] font-semibold mb-1 ${
-                                  isDark ? 'text-slate-300' : 'text-slate-600'
-                                }`}
-                              >
-                                CFU
-                              </label>
                               <input
                                 type="number"
                                 min="0.5"
                                 max="40"
                                 step="0.5"
+                                placeholder="CFU"
                                 value={draft.cfu}
                                 onChange={(e) =>
                                   setNewSubjectDrafts((prev) => ({
@@ -8201,18 +8021,10 @@ export default function App() {
                                   }))
                                 }
                                 required
-                                className={`w-full rounded-lg border px-3 py-2 text-xs sm:text-sm font-semibold ${inputSurfaceClass}`}
+                                className={`w-full rounded-xl border px-2.5 py-1.5 text-xs font-semibold text-center ${inputMutedSurfaceClass}`}
                               />
                             </div>
-
                             <div className="sm:col-span-2">
-                              <label
-                                className={`block text-[11px] font-semibold mb-1 ${
-                                  isDark ? 'text-slate-300' : 'text-slate-600'
-                                }`}
-                              >
-                                Voto (Opz.)
-                              </label>
                               <select
                                 value={draft.grade}
                                 onChange={(e) =>
@@ -8224,13 +8036,13 @@ export default function App() {
                                     },
                                   }))
                                 }
-                                className={`w-full rounded-lg border px-2.5 py-2 text-xs sm:text-sm font-semibold cursor-pointer ${inputSurfaceClass}`}
+                                className={`w-full rounded-xl border px-2 py-1.5 text-xs font-semibold cursor-pointer ${inputMutedSurfaceClass}`}
                               >
-                                <option value="">Da dare</option>
+                                <option value="">Voto</option>
                                 <option value="30L">30L</option>
                                 {[
-                                  30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20,
-                                  19, 18,
+                                  30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19,
+                                  18,
                                 ].map((g) => (
                                   <option key={g} value={String(g)}>
                                     {g}
@@ -8238,45 +8050,182 @@ export default function App() {
                                 ))}
                               </select>
                             </div>
-                          </div>
-
-                          <div className="sm:col-span-2">
-                            <button
-                              type="submit"
-                              className="w-full min-h-[38px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer"
-                            >
-                              <Plus className="w-4 h-4" />
-                              Aggiungi
-                            </button>
+                            <div className="sm:col-span-2">
+                              <button
+                                type="submit"
+                                className="w-full min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Aggiungi</span>
+                              </button>
+                            </div>
                           </div>
                         </form>
-                      </div>
+                      </>
                     )}
-                  </article>
+                  </section>
                 );
               })}
-            </section>
+            </div>
           )}
         </main>
       )}
 
-      {/* =====================================================================
-          PAGINA 3: TIROCINI CLINICI & REPARTI (IMPORTATI DA NOTION)
-         ===================================================================== */}
+      {/* --- SCHERMATA 3: TIROCINI CLINICI --- */}
       {activeTab === 'tirocinio' && (
-        <main className="w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5 sm:space-y-6">
-          {/* KPI RIEPILOGO TIROCINI */}
-          <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+        <main className="w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-5">
+          {/* 1. RIEPILOGO GENERALE TIROCINI (4 KPI) */}
+          <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div
-              className={`rounded-2xl border p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+              className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span
-                  className={`text-xs font-semibold uppercase tracking-wider ${
+                  className={`text-[11px] sm:text-xs font-semibold uppercase tracking-wide ${
                     isDark ? 'text-slate-400' : 'text-slate-500'
                   }`}
                 >
-                  Giorni Tirocinio
+                  Giorni Completati
+                </span>
+                <span
+                  className={`text-xs font-bold px-2 py-0.5 rounded-full ${indigoPillClass}`}
+                >
+                  {tirociniStats.pct.toFixed(0)}%
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span
+                  className={`text-xl sm:text-3xl font-extrabold ${
+                    isDark ? 'text-slate-100' : 'text-slate-900'
+                  }`}
+                >
+                  {tirociniStats.doneDays}
+                </span>
+                <span
+                  className={`text-xs sm:text-sm font-medium ${
+                    isDark ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  / {tirociniStats.totalDays} gg
+                </span>
+              </div>
+              <div
+                className={`mt-2.5 w-full h-1.5 rounded-full overflow-hidden ${
+                  isDark ? 'bg-slate-800' : 'bg-slate-100'
+                }`}
+              >
+                <div
+                  className="bg-emerald-500 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${tirociniStats.pct}%` }}
+                />
+              </div>
+            </div>
+
+            <div
+              className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`text-[11px] sm:text-xs font-semibold uppercase tracking-wide ${
+                    isDark ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  Reparti Svolti
+                </span>
+                <CheckCircle2
+                  className={`w-4 h-4 ${
+                    isDark ? 'text-emerald-400' : 'text-emerald-600'
+                  }`}
+                />
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span
+                  className={`text-xl sm:text-3xl font-extrabold ${
+                    isDark ? 'text-emerald-400' : 'text-emerald-600'
+                  }`}
+                >
+                  {tirociniStats.doneRotations}
+                </span>
+                <span
+                  className={`text-xs sm:text-sm font-medium ${
+                    isDark ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  / {tirociniStats.totalRotations} reparti
+                </span>
+              </div>
+              <p
+                className={`mt-2 text-[11px] sm:text-xs ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                In corso:{' '}
+                <strong
+                  className={isDark ? 'text-slate-200' : 'text-slate-700'}
+                >
+                  {tirociniStats.inProgressRotations}
+                </strong>
+              </p>
+            </div>
+
+            <div
+              className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`text-[11px] sm:text-xs font-semibold uppercase tracking-wide ${
+                    isDark ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  Giorni Rimanenti
+                </span>
+                <Calendar
+                  className={`w-4 h-4 ${
+                    isDark ? 'text-amber-400' : 'text-amber-500'
+                  }`}
+                />
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span
+                  className={`text-xl sm:text-3xl font-extrabold ${
+                    tirociniStats.remainingDays === 0
+                      ? isDark
+                        ? 'text-emerald-400'
+                        : 'text-emerald-600'
+                      : isDark
+                      ? 'text-slate-100'
+                      : 'text-slate-900'
+                  }`}
+                >
+                  {tirociniStats.remainingDays}
+                </span>
+                <span
+                  className={`text-xs sm:text-sm font-medium ${
+                    isDark ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  gg
+                </span>
+              </div>
+              <p
+                className={`mt-2 text-[11px] sm:text-xs ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                Da completare sui moduli attivi
+              </p>
+            </div>
+
+            <div
+              className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`text-[11px] sm:text-xs font-semibold uppercase tracking-wide ${
+                    isDark ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  Moduli Tirocinio
                 </span>
                 <Stethoscope
                   className={`w-4 h-4 ${
@@ -8284,592 +8233,498 @@ export default function App() {
                   }`}
                 />
               </div>
-              <div className="my-2">
-                <div className="flex items-baseline gap-2">
-                  <span
-                    className={`text-2xl font-extrabold ${
-                      isDark ? 'text-slate-50' : 'text-slate-900'
-                    }`}
-                  >
-                    {tirociniStats.doneDays}
-                  </span>
-                  <span
-                    className={`text-sm font-medium ${
-                      isDark ? 'text-slate-400' : 'text-slate-400'
-                    }`}
-                  >
-                    / {tirociniStats.totalDays} giorni
-                  </span>
-                </div>
-                <div
-                  className={`w-full h-2 rounded-full mt-2 overflow-hidden ${
-                    isDark ? 'bg-slate-800' : 'bg-slate-100'
-                  }`}
-                >
-                  <div
-                    className="h-full bg-emerald-500 rounded-full transition-all duration-500"
-                    style={{ width: `${tirociniStats.pct}%` }}
-                  />
-                </div>
-              </div>
-              <p
-                className={`text-xs ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                <strong
-                  className={isDark ? 'text-slate-200' : 'text-slate-700'}
-                >
-                  {tirociniStats.pct.toFixed(0)}%
-                </strong>{' '}
-                completato · Restano{' '}
-                <strong
-                  className={isDark ? 'text-slate-200' : 'text-slate-700'}
-                >
-                  {tirociniStats.remainingDays}
-                </strong>{' '}
-                gg
-              </p>
-            </div>
-
-            <div
-              className={`rounded-2xl border p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
-            >
-              <div className="flex items-center justify-between">
+              <div className="mt-1.5 flex items-baseline gap-1.5">
                 <span
-                  className={`text-xs font-semibold uppercase tracking-wider ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
+                  className={`text-xl sm:text-3xl font-extrabold ${
+                    isDark ? 'text-slate-100' : 'text-slate-900'
                   }`}
                 >
-                  Reparti Svolti
+                  {tirociniList.filter((t) => t.verbalizzato).length}
                 </span>
-                <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-              </div>
-              <div className="my-2">
-                <div className="flex items-baseline gap-2">
-                  <span
-                    className={`text-2xl font-extrabold ${
-                      isDark ? 'text-emerald-400' : 'text-emerald-600'
-                    }`}
-                  >
-                    {tirociniStats.doneRotations}
-                  </span>
-                  <span
-                    className={`text-sm font-medium ${
-                      isDark ? 'text-slate-400' : 'text-slate-400'
-                    }`}
-                  >
-                    / {tirociniStats.totalRotations} reparti
-                  </span>
-                </div>
-              </div>
-              <p
-                className={`text-xs ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                {tirociniStats.inProgressRotations > 0
-                  ? `${tirociniStats.inProgressRotations} reparto attualmente in corso`
-                  : 'Tutti i turni svolti sono aggiornati'}
-              </p>
-            </div>
-
-            <div
-              className={`rounded-2xl border p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
-            >
-              <div className="flex items-center justify-between">
                 <span
-                  className={`text-xs font-semibold uppercase tracking-wider ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
+                  className={`text-xs sm:text-sm font-medium ${
+                    isDark ? 'text-slate-500' : 'text-slate-400'
                   }`}
                 >
-                  Verbalizzazioni
+                  / {tirociniList.length} verbalizzati
                 </span>
-                <GraduationCap
-                  className={`w-4 h-4 ${
-                    isDark ? 'text-amber-400' : 'text-amber-600'
-                  }`}
-                />
-              </div>
-              <div className="my-2">
-                <div className="flex items-baseline gap-2">
-                  <span
-                    className={`text-2xl font-extrabold ${
-                      isDark ? 'text-slate-50' : 'text-slate-900'
-                    }`}
-                  >
-                    {tirociniList.filter((t) => t.verbalizzato).length}
-                  </span>
-                  <span
-                    className={`text-sm font-medium ${
-                      isDark ? 'text-slate-400' : 'text-slate-400'
-                    }`}
-                  >
-                    / {tirociniList.length} moduli
-                  </span>
-                </div>
               </div>
               <p
-                className={`text-xs ${
+                className={`mt-2 text-[11px] sm:text-xs ${
                   isDark ? 'text-slate-400' : 'text-slate-500'
                 }`}
               >
-                Spunta &quot;Verbalizzato&quot; su ciascun modulo al termine
+                Spunta &ldquo;Verbalizzato&rdquo; a modulo concluso
               </p>
             </div>
           </section>
 
-          {/* BARRA AGGIUNGI MODULO TIROCINIO + ESPANDI/COMPRIMI */}
+          {/* 2. BARRA AGGIUNTA MODULO TIROCINIO */}
           <section
-            className={`rounded-2xl border p-4 sm:p-5 shadow-sm flex flex-col md:flex-row md:items-end justify-between gap-3 ${cardSurfaceClass}`}
+            className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm ${cardSurfaceClass}`}
           >
             <form
               onSubmit={handleAddTirocinioModule}
-              className="flex flex-col sm:flex-row sm:items-end gap-2.5 flex-1"
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
             >
               <div className="flex-1">
-                <label
-                  className={`block text-xs font-semibold mb-1 ${
-                    isDark ? 'text-slate-300' : 'text-slate-600'
-                  }`}
-                >
-                  Nuovo Modulo di Tirocinio
-                </label>
+                <label className="sr-only">Nome modulo tirocinio</label>
                 <input
                   type="text"
-                  placeholder="Es. Tirocinio 4, Area Chirurgica..."
+                  placeholder="Nuovo modulo tirocinio (es. Tirocinio 4, Area Chirurgica...)"
                   value={newTirocinioModuleName}
                   onChange={(e) => setNewTirocinioModuleName(e.target.value)}
                   required
-                  className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${inputMutedSurfaceClass}`}
+                  className={`w-full rounded-xl border px-3.5 py-2 text-sm font-medium ${inputMutedSurfaceClass}`}
                 />
               </div>
-              <button
-                type="submit"
-                className="w-full sm:w-auto min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition cursor-pointer shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                Aggiungi Modulo
-              </button>
-            </form>
 
-            {tirociniList.length > 0 && (
-              <button
-                type="button"
-                onClick={handleToggleAllTirocini}
-                className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer shrink-0 ${
-                  isDark
-                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <ChevronsUpDown className="w-3.5 h-3.5" />
-                <span>
-                  {areAllTirociniExpanded
-                    ? 'Chiudi tutti i moduli'
-                    : 'Espandi tutti i moduli'}
-                </span>
-              </button>
-            )}
-          </section>
-
-          {/* ELENCO MODULI DI TIROCINIO */}
-          <section className="space-y-4">
-            {tirociniList.map((mod) => {
-              const rotations = mod.rotations || [];
-              const isExpanded = Boolean(expandedTirocini[mod.id]);
-              const modTotalDays = rotations.reduce(
-                (sum, r) => sum + Math.max(0, Number(r.durationDays) || 0),
-                0
-              );
-              const modDoneDays = rotations
-                .filter((r) => r.status === 'done')
-                .reduce(
-                  (sum, r) => sum + Math.max(0, Number(r.durationDays) || 0),
-                  0
-                );
-              const modPct =
-                modTotalDays > 0
-                  ? Math.min(100, (modDoneDays / modTotalDays) * 100)
-                  : 0;
-
-              const draft = newRotationDrafts[mod.id] || {
-                icon: '🏥',
-                name: '',
-                durationDays: 5,
-                startDate: '',
-                endDate: '',
-                status: 'not_started',
-              };
-
-              return (
-                <article
-                  key={mod.id}
-                  className={`rounded-2xl border overflow-hidden shadow-sm transition-all ${cardSurfaceClass}`}
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="submit"
+                  className="flex-1 sm:flex-initial min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer shrink-0"
                 >
-                  {/* HEADER MODULO TIROCINIO */}
-                  <div
-                    className={`p-3.5 sm:p-5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 ${
-                      isExpanded
-                        ? `border-b ${
-                            isDark ? 'border-slate-800' : 'border-slate-100'
-                          }`
-                        : ''
+                  <Plus className="w-4 h-4" />
+                  <span>Nuovo Tirocinio</span>
+                </button>
+
+                {tirociniList.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleToggleAllTirocini}
+                    className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0 ${
+                      isDark
+                        ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
-                    <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-                      <button
-                        type="button"
-                        onClick={() => toggleTirocinioExpanded(mod.id)}
-                        className={`p-2 rounded-xl border transition cursor-pointer shrink-0 ${
-                          isDark
-                            ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-white'
-                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                        }`}
-                        aria-expanded={isExpanded}
-                      >
-                        {isExpanded ? (
-                          <ChevronDown className="w-4 h-4" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4" />
-                        )}
-                      </button>
+                    <ChevronsUpDown className="w-4 h-4" />
+                    <span className="hidden md:inline">
+                      {areAllTirociniExpanded ? 'Chiudi tutti' : 'Apri tutti'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </form>
+          </section>
 
-                      {editingTirocinioId === mod.id ? (
-                        <div className="flex items-center gap-1.5 flex-1">
-                          <input
-                            type="text"
-                            value={editingTirocinioTitle}
-                            onChange={(e) =>
-                              setEditingTirocinioTitle(e.target.value)
-                            }
-                            onBlur={() => handleRenameTirocinioModule(mod.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter')
-                                handleRenameTirocinioModule(mod.id);
-                              if (e.key === 'Escape')
-                                setEditingTirocinioId(null);
-                            }}
-                            autoFocus
-                            className={`text-base font-bold border-b-2 border-indigo-600 bg-transparent focus:outline-none px-1 flex-1 ${
-                              isDark ? 'text-slate-50' : 'text-slate-900'
-                            }`}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleRenameTirocinioModule(mod.id)}
-                            className={`p-1.5 rounded cursor-pointer ${
-                              isDark
-                                ? 'text-emerald-400 hover:bg-emerald-950/60'
-                                : 'text-emerald-600 hover:bg-emerald-50'
-                            }`}
-                          >
-                            <Check className="w-4 h-4" />
-                          </button>
-                        </div>
-                      ) : (
-                        <div
+          {/* 3. ELENCO MODULI E REPARTI DI TIROCINIO */}
+          {tirociniList.length === 0 ? (
+            <div
+              className={`rounded-2xl border border-dashed p-8 text-center space-y-2 ${
+                isDark
+                  ? 'border-slate-800 bg-slate-900/40 text-slate-400'
+                  : 'border-slate-300 bg-white text-slate-500'
+              }`}
+            >
+              <Stethoscope className="w-8 h-8 mx-auto opacity-50" />
+              <p className="text-sm font-semibold">
+                Nessun modulo di tirocinio presente
+              </p>
+              <p className="text-xs">
+                Aggiungi un modulo qui sopra per registrare reparti, date,
+                durata in giorni e verbalizzazione.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {tirociniList.map((mod) => {
+                const isExpanded =
+                  expandedTirocini[mod.id] !== undefined
+                    ? Boolean(expandedTirocini[mod.id])
+                    : true;
+                const modTotalDays = mod.rotations.reduce(
+                  (acc, r) => acc + (Number(r.durationDays) || 0),
+                  0
+                );
+                const modDoneDays = mod.rotations
+                  .filter((r) => r.status === 'done')
+                  .reduce((acc, r) => acc + (Number(r.durationDays) || 0), 0);
+                const modDoneCount = mod.rotations.filter(
+                  (r) => r.status === 'done'
+                ).length;
+
+                const draft = newRotationDrafts[mod.id] || {
+                  icon: '🏥',
+                  name: '',
+                  durationDays: 5,
+                  startDate: '',
+                  endDate: '',
+                  status: 'not_started',
+                };
+
+                return (
+                  <section
+                    key={mod.id}
+                    className={`rounded-2xl border shadow-sm transition-all ${cardSurfaceClass} ${
+                      isExpanded ? 'p-3.5 sm:p-5 space-y-4' : 'p-3.5 sm:p-4'
+                    }`}
+                  >
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-2.5 ${
+                        isExpanded
+                          ? `pb-3 border-b ${
+                              isDark ? 'border-slate-800' : 'border-slate-100'
+                            }`
+                          : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <button
+                          type="button"
                           onClick={() => toggleTirocinioExpanded(mod.id)}
-                          className="min-w-0 flex-1 cursor-pointer select-none"
+                          className={`p-1.5 rounded-xl border transition cursor-pointer shrink-0 ${
+                            isDark
+                              ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-white'
+                              : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                          }`}
                         >
-                          <div className="flex items-center gap-2">
-                            <h3
-                              className={`text-sm sm:text-lg font-extrabold truncate ${
-                                isDark ? 'text-slate-100' : 'text-slate-900'
-                              }`}
-                            >
-                              {mod.name}
-                            </h3>
+                          {isExpanded ? (
+                            <ChevronDown className="w-4 h-4" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4" />
+                          )}
+                        </button>
+
+                        {editingTirocinioId === mod.id ? (
+                          <div className="flex items-center gap-1.5 flex-1 max-w-sm">
+                            <input
+                              type="text"
+                              value={editingTirocinioTitle}
+                              onChange={(e) =>
+                                setEditingTirocinioTitle(e.target.value)
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter')
+                                  handleRenameTirocinioModule(mod.id);
+                                if (e.key === 'Escape')
+                                  setEditingTirocinioId(null);
+                              }}
+                              className={`text-sm sm:text-base font-bold rounded-lg px-2.5 py-1 flex-1 ${inputSurfaceClass}`}
+                              autoFocus
+                            />
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setEditingTirocinioId(mod.id);
-                                setEditingTirocinioTitle(mod.name);
-                              }}
-                              className={`p-1.5 rounded cursor-pointer shrink-0 ${
-                                isDark
-                                  ? 'text-slate-500 hover:text-indigo-400'
-                                  : 'text-slate-400 hover:text-indigo-600'
-                              }`}
-                              title="Rinomina modulo"
+                              onClick={() =>
+                                handleRenameTirocinioModule(mod.id)
+                              }
+                              className="p-1.5 rounded-lg bg-indigo-600 text-white cursor-pointer"
                             >
-                              <Edit3 className="w-3.5 h-3.5" />
+                              <Check className="w-4 h-4" />
                             </button>
                           </div>
-                          <p
-                            className={`text-xs ${
-                              isDark ? 'text-slate-400' : 'text-slate-500'
-                            }`}
-                          >
-                            {rotations.length}{' '}
-                            {rotations.length === 1 ? 'reparto' : 'reparti'} ·{' '}
-                            <strong
-                              className={
-                                isDark ? 'text-slate-200' : 'text-slate-700'
-                              }
-                            >
-                              {modDoneDays}/{modTotalDays} gg
-                            </strong>{' '}
-                            completati ({modPct.toFixed(0)}%)
-                          </p>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* CHECKBOX VERBALIZZATO + ELIMINA */}
-                    <div className="flex items-center gap-2 sm:gap-2.5 ml-auto">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleToggleTirocinioVerbalizzato(mod.id)
-                        }
-                        className={`inline-flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                          mod.verbalizzato
-                            ? isDark
-                              ? 'bg-emerald-950/75 border-emerald-700 text-emerald-200'
-                              : 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                            : isDark
-                            ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        {mod.verbalizzato ? (
-                          <CheckSquare className="w-4 h-4 text-emerald-500" />
                         ) : (
-                          <Square className="w-4 h-4 opacity-60" />
-                        )}
-                        <span>Verbalizzato</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteTirocinioModule(mod.id)}
-                        className={`p-2 rounded-xl transition cursor-pointer ${
-                          isDark
-                            ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
-                            : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-                        }`}
-                        title="Elimina modulo tirocinio"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* TABELLA REPARTI DEL MODULO */}
-                  {isExpanded && (
-                    <div className="p-4 sm:p-5 space-y-4">
-                      {rotations.length > 0 && (
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-left border-collapse text-sm min-w-[600px]">
-                            <thead>
-                              <tr
-                                className={`border-b text-xs ${
-                                  isDark
-                                    ? 'border-slate-800 text-slate-400'
-                                    : 'border-slate-200 text-slate-500'
+                          <div
+                            onClick={() => toggleTirocinioExpanded(mod.id)}
+                            className="min-w-0 flex-1 cursor-pointer select-none"
+                          >
+                            <div className="flex items-center gap-2">
+                              <h3
+                                className={`text-base sm:text-lg font-extrabold truncate ${
+                                  isDark ? 'text-slate-100' : 'text-slate-900'
                                 }`}
                               >
-                                <th className="py-2 font-semibold w-14">
-                                  Icona
-                                </th>
-                                <th className="py-2 font-semibold">
-                                  Tirocinio / Reparto
-                                </th>
-                                <th className="py-2 font-semibold w-24">
-                                  Durata (gg)
-                                </th>
-                                <th className="py-2 font-semibold w-36">
-                                  Inizio
-                                </th>
-                                <th className="py-2 font-semibold w-36">
-                                  Fine
-                                </th>
-                                <th className="py-2 font-semibold w-40">
-                                  Stato
-                                </th>
-                                <th className="py-2 font-semibold text-right w-12">
-                                  Azioni
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody
-                              className={`divide-y ${
-                                isDark
-                                  ? 'divide-slate-800/80'
-                                  : 'divide-slate-100'
+                                {mod.name}
+                              </h3>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditingTirocinioId(mod.id);
+                                  setEditingTirocinioTitle(mod.name);
+                                }}
+                                className={`p-1 rounded-lg transition cursor-pointer shrink-0 ${
+                                  isDark
+                                    ? 'text-slate-500 hover:text-slate-200 hover:bg-slate-800'
+                                    : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+                                }`}
+                                title="Rinomina modulo"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <p
+                              className={`text-xs ${
+                                isDark ? 'text-slate-400' : 'text-slate-500'
                               }`}
                             >
-                              {rotations.map((rot) => {
-                                const statusBadgeClass =
-                                  rot.status === 'done'
-                                    ? isDark
-                                      ? 'bg-emerald-950/70 border-emerald-800 text-emerald-200'
-                                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                                    : rot.status === 'in_progress'
-                                    ? isDark
-                                      ? 'bg-amber-950/70 border-amber-800 text-amber-200'
-                                      : 'bg-amber-50 border-amber-200 text-amber-800'
-                                    : isDark
-                                    ? 'bg-slate-800 border-slate-700 text-slate-300'
-                                    : 'bg-slate-100 border-slate-200 text-slate-700';
+                              {modDoneCount}/{mod.rotations.length} reparti
+                              completati • {modDoneDays}/{modTotalDays} giorni
+                              svolti
+                            </p>
+                          </div>
+                        )}
+                      </div>
 
-                                return (
-                                  <tr
-                                    key={rot.id}
-                                    className={`transition ${
-                                      isDark
-                                        ? 'hover:bg-slate-800/45'
-                                        : 'hover:bg-slate-50/70'
-                                    }`}
-                                  >
-                                    <td className="py-2.5 pr-2">
-                                      <select
-                                        value={rot.icon}
-                                        onChange={(e) =>
-                                          handleUpdateRotation(
-                                            mod.id,
-                                            rot.id,
-                                            { icon: e.target.value }
-                                          )
-                                        }
-                                        className={`rounded-lg border px-1.5 py-1.5 text-base cursor-pointer ${inputMutedSurfaceClass}`}
-                                        aria-label="Icona reparto"
-                                      >
-                                        {TIROCINIO_ICONS.map((ic) => (
-                                          <option key={ic} value={ic}>
-                                            {ic}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </td>
-                                    <td className="py-2.5 pr-3">
-                                      <input
-                                        type="text"
-                                        value={rot.name}
-                                        onChange={(e) =>
-                                          handleUpdateRotation(
-                                            mod.id,
-                                            rot.id,
-                                            { name: e.target.value }
-                                          )
-                                        }
-                                        className={`w-full bg-transparent font-bold focus:outline-none focus:underline ${
-                                          isDark
-                                            ? 'text-slate-100'
-                                            : 'text-slate-900'
-                                        }`}
-                                      />
-                                    </td>
-                                    <td className="py-2.5 pr-3">
-                                      <input
-                                        type="number"
-                                        min="1"
-                                        max="180"
-                                        value={rot.durationDays}
-                                        onChange={(e) =>
-                                          handleUpdateRotation(
-                                            mod.id,
-                                            rot.id,
-                                            {
-                                              durationDays: Math.max(
-                                                1,
-                                                Number(e.target.value) || 1
-                                              ),
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <span
+                          className={`px-2.5 py-1 rounded-xl text-xs font-bold border ${
+                            isDark
+                              ? 'bg-slate-800 border-slate-700 text-slate-200'
+                              : 'bg-slate-100 border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          SOMMA {modTotalDays} gg
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleTirocinioVerbalizzato(mod.id)
+                          }
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                            mod.verbalizzato
+                              ? isDark
+                                ? 'bg-emerald-950/80 border-emerald-700 text-emerald-300'
+                                : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                              : isDark
+                              ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                          }`}
+                          title="Segna se il tirocinio è stato verbalizzato sul libretto"
+                        >
+                          {mod.verbalizzato ? (
+                            <CheckSquare className="w-3.5 h-3.5 text-emerald-500" />
+                          ) : (
+                            <Square className="w-3.5 h-3.5 opacity-60" />
+                          )}
+                          <span>Verbalizzato</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTirocinioModule(mod.id)}
+                          className={`p-1.5 rounded-xl transition cursor-pointer ${
+                            isDark
+                              ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
+                              : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
+                          }`}
+                          title="Elimina modulo tirocinio"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {isExpanded && (
+                      <>
+                        {mod.rotations.length === 0 ? (
+                          <div
+                            className={`rounded-xl border border-dashed p-4 text-center text-xs ${
+                              isDark
+                                ? 'border-slate-800 text-slate-400 bg-slate-800/30'
+                                : 'border-slate-200 text-slate-500 bg-slate-50/50'
+                            }`}
+                          >
+                            Nessun reparto inserito in {mod.name}. Aggiungilo
+                            qui sotto.
+                          </div>
+                        ) : (
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[640px]">
+                              <thead>
+                                <tr
+                                  className={`border-b text-[11px] uppercase tracking-wider ${
+                                    isDark
+                                      ? 'border-slate-800 text-slate-400'
+                                      : 'border-slate-200 text-slate-500'
+                                  }`}
+                                >
+                                  <th className="py-2 pr-2 font-bold">
+                                    Reparto
+                                  </th>
+                                  <th className="py-2 px-2 font-bold w-24 text-center">
+                                    Durata (gg)
+                                  </th>
+                                  <th className="py-2 px-2 font-bold w-36">
+                                    Data Inizio
+                                  </th>
+                                  <th className="py-2 px-2 font-bold w-36">
+                                    Data Fine
+                                  </th>
+                                  <th className="py-2 px-2 font-bold w-40">
+                                    Stato
+                                  </th>
+                                  <th className="py-2 pl-2 font-bold w-10 text-right">
+                                    Azioni
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody
+                                className={`divide-y ${
+                                  isDark
+                                    ? 'divide-slate-800/80'
+                                    : 'divide-slate-100'
+                                }`}
+                              >
+                                {mod.rotations.map((rot) => {
+                                  const statusSelectStyle =
+                                    rot.status === 'done'
+                                      ? isDark
+                                        ? 'bg-emerald-950/80 border-emerald-700/80 text-emerald-300'
+                                        : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                      : rot.status === 'in_progress'
+                                      ? isDark
+                                        ? 'bg-amber-950/80 border-amber-700/80 text-amber-300'
+                                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                                      : isDark
+                                      ? 'bg-slate-800 border-slate-700 text-slate-300'
+                                      : 'bg-slate-100 border-slate-200 text-slate-600';
+
+                                  return (
+                                    <tr
+                                      key={rot.id}
+                                      className={`transition ${
+                                        isDark
+                                          ? 'hover:bg-slate-800/45'
+                                          : 'hover:bg-slate-50/80'
+                                      }`}
+                                    >
+                                      <td className="py-2 pr-2">
+                                        <div className="flex items-center gap-1.5">
+                                          <select
+                                            value={rot.icon}
+                                            onChange={(e) =>
+                                              handleUpdateRotation(
+                                                mod.id,
+                                                rot.id,
+                                                { icon: e.target.value }
+                                              )
                                             }
-                                          )
-                                        }
-                                        className={`w-20 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${inputMutedSurfaceClass}`}
-                                      />
-                                    </td>
-                                    <td className="py-2.5 pr-3">
-                                      <input
-                                        type="date"
-                                        value={rot.startDate}
-                                        onChange={(e) =>
-                                          handleUpdateRotation(
-                                            mod.id,
-                                            rot.id,
-                                            { startDate: e.target.value }
-                                          )
-                                        }
-                                        className={`w-full rounded-lg border px-2 py-1.5 text-xs ${inputMutedSurfaceClass}`}
-                                      />
-                                    </td>
-                                    <td className="py-2.5 pr-3">
-                                      <input
-                                        type="date"
-                                        value={rot.endDate}
-                                        onChange={(e) =>
-                                          handleUpdateRotation(
-                                            mod.id,
-                                            rot.id,
-                                            { endDate: e.target.value }
-                                          )
-                                        }
-                                        className={`w-full rounded-lg border px-2 py-1.5 text-xs ${inputMutedSurfaceClass}`}
-                                      />
-                                    </td>
-                                    <td className="py-2.5 pr-3">
-                                      <select
-                                        value={rot.status}
-                                        onChange={(e) =>
-                                          handleUpdateRotation(
-                                            mod.id,
-                                            rot.id,
-                                            { status: e.target.value }
-                                          )
-                                        }
-                                        className={`w-full rounded-xl border px-2.5 py-1.5 text-xs font-bold cursor-pointer ${statusBadgeClass}`}
-                                      >
-                                        <option value="not_started">
-                                          Non iniziato
-                                        </option>
-                                        <option value="in_progress">
-                                          In corso
-                                        </option>
-                                        <option value="done">Fatto</option>
-                                      </select>
-                                    </td>
-                                    <td className="py-2.5 text-right">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleDeleteRotation(mod.id, rot.id)
-                                        }
-                                        className={`p-2 rounded-lg transition cursor-pointer ${
-                                          isDark
-                                            ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
-                                            : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-                                        }`}
-                                        title="Elimina reparto"
-                                      >
-                                        <Trash2 className="w-4 h-4" />
-                                      </button>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
+                                            aria-label="Icona reparto"
+                                            className={`rounded-lg border px-1.5 py-1 text-sm cursor-pointer ${inputSurfaceClass}`}
+                                          >
+                                            {TIROCINIO_ICONS.map((ic) => (
+                                              <option key={ic} value={ic}>
+                                                {ic}
+                                              </option>
+                                            ))}
+                                          </select>
+                                          <input
+                                            type="text"
+                                            value={rot.name}
+                                            onChange={(e) =>
+                                              handleUpdateRotation(
+                                                mod.id,
+                                                rot.id,
+                                                { name: e.target.value }
+                                              )
+                                            }
+                                            className={`w-full min-w-[120px] rounded-lg border border-transparent hover:border-slate-300 dark:hover:border-slate-700 focus:border-indigo-500 bg-transparent px-2 py-1 font-bold focus:outline-none ${
+                                              isDark
+                                                ? 'text-slate-100'
+                                                : 'text-slate-900'
+                                            }`}
+                                          />
+                                        </div>
+                                      </td>
 
-                      {/* FORM AGGIUNGI REPARTO AL TIROCINIO */}
-                      <form
-                        onSubmit={(e) => handleAddRotation(e, mod.id)}
-                        className={`rounded-xl border p-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end ${subPanelClass}`}
-                      >
-                        <div className="sm:col-span-4 flex items-end gap-2">
-                          <div className="w-16 shrink-0">
-                            <label
-                              className={`block text-[11px] font-semibold mb-1 ${
-                                isDark ? 'text-slate-300' : 'text-slate-600'
-                              }`}
-                            >
-                              Icona
-                            </label>
+                                      <td className="py-2 px-2 text-center">
+                                        <input
+                                          type="number"
+                                          min="1"
+                                          max="120"
+                                          value={rot.durationDays}
+                                          onChange={(e) =>
+                                            handleUpdateRotation(
+                                              mod.id,
+                                              rot.id,
+                                              {
+                                                durationDays: Math.max(
+                                                  1,
+                                                  Number(e.target.value) || 1
+                                                ),
+                                              }
+                                            )
+                                          }
+                                          className={`w-16 rounded-lg border px-2 py-1 text-xs font-bold text-center ${inputSurfaceClass}`}
+                                        />
+                                      </td>
+
+                                      <td className="py-2 px-2">
+                                        <input
+                                          type="date"
+                                          value={rot.startDate}
+                                          onChange={(e) =>
+                                            handleUpdateRotation(
+                                              mod.id,
+                                              rot.id,
+                                              { startDate: e.target.value }
+                                            )
+                                          }
+                                          className={`w-full rounded-lg border px-2 py-1 text-xs ${inputSurfaceClass}`}
+                                        />
+                                      </td>
+
+                                      <td className="py-2 px-2">
+                                        <input
+                                          type="date"
+                                          value={rot.endDate}
+                                          onChange={(e) =>
+                                            handleUpdateRotation(
+                                              mod.id,
+                                              rot.id,
+                                              { endDate: e.target.value }
+                                            )
+                                          }
+                                          className={`w-full rounded-lg border px-2 py-1 text-xs ${inputSurfaceClass}`}
+                                        />
+                                      </td>
+
+                                      <td className="py-2 px-2">
+                                        <select
+                                          value={rot.status}
+                                          onChange={(e) =>
+                                            handleUpdateRotation(
+                                              mod.id,
+                                              rot.id,
+                                              { status: e.target.value }
+                                            )
+                                          }
+                                          aria-label={`Stato reparto ${rot.name}`}
+                                          className={`w-full rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${statusSelectStyle}`}
+                                        >
+                                          <option value="not_started">
+                                            Non iniziato
+                                          </option>
+                                          <option value="in_progress">
+                                            In corso
+                                          </option>
+                                          <option value="done">Fatto</option>
+                                        </select>
+                                      </td>
+
+                                      <td className="py-2 pl-2 text-right">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleDeleteRotation(mod.id, rot.id)
+                                          }
+                                          className={`p-1.5 rounded-lg transition cursor-pointer ${
+                                            isDark
+                                              ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
+                                              : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
+                                          }`}
+                                          title="Elimina reparto"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+
+                        <form
+                          onSubmit={(e) => handleAddRotation(e, mod.id)}
+                          className={`pt-3 border-t grid grid-cols-1 sm:grid-cols-12 gap-2 items-end ${
+                            isDark ? 'border-slate-800' : 'border-slate-100'
+                          }`}
+                        >
+                          <div className="sm:col-span-4 flex items-center gap-1.5">
                             <select
                               value={draft.icon}
                               onChange={(e) =>
@@ -8878,7 +8733,8 @@ export default function App() {
                                   [mod.id]: { ...draft, icon: e.target.value },
                                 }))
                               }
-                              className={`w-full rounded-lg border px-1.5 py-2 text-base cursor-pointer ${inputSurfaceClass}`}
+                              aria-label="Scegli icona nuovo reparto"
+                              className={`rounded-xl border px-2 py-1.5 text-sm cursor-pointer shrink-0 ${inputMutedSurfaceClass}`}
                             >
                               {TIROCINIO_ICONS.map((ic) => (
                                 <option key={ic} value={ic}>
@@ -8886,19 +8742,9 @@ export default function App() {
                                 </option>
                               ))}
                             </select>
-                          </div>
-
-                          <div className="flex-1 min-w-0">
-                            <label
-                              className={`block text-[11px] font-semibold mb-1 ${
-                                isDark ? 'text-slate-300' : 'text-slate-600'
-                              }`}
-                            >
-                              Reparto
-                            </label>
                             <input
                               type="text"
-                              placeholder="Es. Nefrologia"
+                              placeholder="Reparto (es. Nefrologia)"
                               value={draft.name}
                               onChange={(e) =>
                                 setNewRotationDrafts((prev) => ({
@@ -8907,135 +8753,524 @@ export default function App() {
                                 }))
                               }
                               required
-                              className={`w-full rounded-lg border px-3 py-2 text-xs sm:text-sm ${inputSurfaceClass}`}
+                              className={`w-full rounded-xl border px-3 py-1.5 text-xs ${inputMutedSurfaceClass}`}
                             />
                           </div>
-                        </div>
 
-                        <div className="grid grid-cols-2 sm:contents gap-2.5">
+                          <div className="grid grid-cols-2 sm:contents gap-2">
+                            <div className="sm:col-span-1">
+                              <label
+                                className={`block text-[10px] font-semibold mb-0.5 sm:hidden ${
+                                  isDark ? 'text-slate-400' : 'text-slate-500'
+                                }`}
+                              >
+                                Giorni
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                max="120"
+                                placeholder="gg"
+                                title="Durata in giorni"
+                                value={draft.durationDays}
+                                onChange={(e) =>
+                                  setNewRotationDrafts((prev) => ({
+                                    ...prev,
+                                    [mod.id]: {
+                                      ...draft,
+                                      durationDays: e.target.value,
+                                    },
+                                  }))
+                                }
+                                required
+                                className={`w-full rounded-xl border px-2 py-1.5 text-xs font-bold text-center ${inputMutedSurfaceClass}`}
+                              />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                              <label
+                                className={`block text-[10px] font-semibold mb-0.5 sm:hidden ${
+                                  isDark ? 'text-slate-400' : 'text-slate-500'
+                                }`}
+                              >
+                                St. Iniziale
+                              </label>
+                              <select
+                                value={draft.status}
+                                onChange={(e) =>
+                                  setNewRotationDrafts((prev) => ({
+                                    ...prev,
+                                    [mod.id]: {
+                                      ...draft,
+                                      status: e.target.value,
+                                    },
+                                  }))
+                                }
+                                className={`w-full rounded-xl border px-2 py-1.5 text-xs font-semibold cursor-pointer ${inputMutedSurfaceClass}`}
+                              >
+                                <option value="not_started">
+                                  Non iniziato
+                                </option>
+                                <option value="in_progress">In corso</option>
+                                <option value="done">Fatto</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:contents gap-2">
+                            <div className="sm:col-span-2">
+                              <label
+                                className={`block text-[10px] font-semibold mb-0.5 sm:hidden ${
+                                  isDark ? 'text-slate-400' : 'text-slate-500'
+                                }`}
+                              >
+                                Inizio
+                              </label>
+                              <input
+                                type="date"
+                                value={draft.startDate}
+                                onChange={(e) =>
+                                  setNewRotationDrafts((prev) => ({
+                                    ...prev,
+                                    [mod.id]: {
+                                      ...draft,
+                                      startDate: e.target.value,
+                                    },
+                                  }))
+                                }
+                                title="Data inizio"
+                                className={`w-full rounded-xl border px-2 py-1.5 text-xs ${inputMutedSurfaceClass}`}
+                              />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                              <label
+                                className={`block text-[10px] font-semibold mb-0.5 sm:hidden ${
+                                  isDark ? 'text-slate-400' : 'text-slate-500'
+                                }`}
+                              >
+                                Fine
+                              </label>
+                              <input
+                                type="date"
+                                value={draft.endDate}
+                                onChange={(e) =>
+                                  setNewRotationDrafts((prev) => ({
+                                    ...prev,
+                                    [mod.id]: {
+                                      ...draft,
+                                      endDate: e.target.value,
+                                    },
+                                  }))
+                                }
+                                title="Data fine"
+                                className={`w-full rounded-xl border px-2 py-1.5 text-xs ${inputMutedSurfaceClass}`}
+                              />
+                            </div>
+                          </div>
+
                           <div className="sm:col-span-1">
-                            <label
-                              className={`block text-[11px] font-semibold mb-1 ${
-                                isDark ? 'text-slate-300' : 'text-slate-600'
-                              }`}
+                            <button
+                              type="submit"
+                              className="w-full min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer"
+                              title="Aggiungi reparto"
                             >
-                              Giorni
-                            </label>
-                            <input
-                              type="number"
-                              min="1"
-                              max="180"
-                              value={draft.durationDays}
-                              onChange={(e) =>
-                                setNewRotationDrafts((prev) => ({
-                                  ...prev,
-                                  [mod.id]: {
-                                    ...draft,
-                                    durationDays: e.target.value,
-                                  },
-                                }))
-                              }
-                              required
-                              className={`w-full rounded-lg border px-2.5 py-2 text-xs sm:text-sm font-semibold ${inputSurfaceClass}`}
-                            />
+                              <Plus className="w-3.5 h-3.5" />
+                              <span className="sm:hidden">Aggiungi Reparto</span>
+                            </button>
                           </div>
-
-                          <div className="sm:col-span-2">
-                            <label
-                              className={`block text-[11px] font-semibold mb-1 ${
-                                isDark ? 'text-slate-300' : 'text-slate-600'
-                              }`}
-                            >
-                              Stato
-                            </label>
-                            <select
-                              value={draft.status}
-                              onChange={(e) =>
-                                setNewRotationDrafts((prev) => ({
-                                  ...prev,
-                                  [mod.id]: {
-                                    ...draft,
-                                    status: e.target.value,
-                                  },
-                                }))
-                              }
-                              className={`w-full rounded-lg border px-2 py-2 text-xs font-semibold cursor-pointer ${inputSurfaceClass}`}
-                            >
-                              <option value="not_started">Non iniziato</option>
-                              <option value="in_progress">In corso</option>
-                              <option value="done">Fatto</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 sm:contents gap-2.5">
-                          <div className="sm:col-span-2">
-                            <label
-                              className={`block text-[11px] font-semibold mb-1 ${
-                                isDark ? 'text-slate-300' : 'text-slate-600'
-                              }`}
-                            >
-                              Inizio
-                            </label>
-                            <input
-                              type="date"
-                              value={draft.startDate}
-                              onChange={(e) =>
-                                setNewRotationDrafts((prev) => ({
-                                  ...prev,
-                                  [mod.id]: {
-                                    ...draft,
-                                    startDate: e.target.value,
-                                  },
-                                }))
-                              }
-                              className={`w-full rounded-lg border px-2 py-2 text-xs ${inputSurfaceClass}`}
-                            />
-                          </div>
-
-                          <div className="sm:col-span-2">
-                            <label
-                              className={`block text-[11px] font-semibold mb-1 ${
-                                isDark ? 'text-slate-300' : 'text-slate-600'
-                              }`}
-                            >
-                              Fine
-                            </label>
-                            <input
-                              type="date"
-                              value={draft.endDate}
-                              onChange={(e) =>
-                                setNewRotationDrafts((prev) => ({
-                                  ...prev,
-                                  [mod.id]: {
-                                    ...draft,
-                                    endDate: e.target.value,
-                                  },
-                                }))
-                              }
-                              className={`w-full rounded-lg border px-2 py-2 text-xs ${inputSurfaceClass}`}
-                            />
-                          </div>
-                        </div>
-
-                        <div className="sm:col-span-1">
-                          <button
-                            type="submit"
-                            className="w-full min-h-[38px] inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer"
-                            title="Aggiungi reparto"
-                          >
-                            <Plus className="w-4 h-4" />
-                            <span className="sm:hidden">Aggiungi reparto</span>
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </section>
+                        </form>
+                      </>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          )}
         </main>
+      )}
+
+      {/* --- MODALE CLOUD SYNC MULTI-DISPOSITIVO --- */}
+      {showCloudModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs"
+          onClick={() => setShowCloudModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-lg rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto ${cardSurfaceClass}`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className={`p-2 rounded-xl ${indigoPillClass}`}>
+                  <Cloud className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3
+                    className={`text-base sm:text-lg font-bold ${
+                      isDark ? 'text-slate-100' : 'text-slate-900'
+                    }`}
+                  >
+                    Sincronizzazione Cloud
+                  </h3>
+                  <p
+                    className={`text-xs ${
+                      isDark ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
+                    Collega MacBook, iPad e iPhone con lo stesso account
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCloudModal(false)}
+                className={`p-1.5 rounded-xl cursor-pointer ${
+                  isDark
+                    ? 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {cloudConflictPayload && (
+              <div
+                className={`rounded-xl border p-3.5 space-y-2.5 ${
+                  isDark
+                    ? 'bg-amber-950/60 border-amber-800 text-amber-100'
+                    : 'bg-amber-50 border-amber-200 text-amber-950'
+                }`}
+              >
+                <p className="text-xs font-semibold">
+                  Abbiamo trovato dati già salvati sul tuo account Cloud (
+                  {cloudConflictPayload.state?.exams?.length || 1} esami). Cosa
+                  preferisci fare?
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyRemotePayload(cloudConflictPayload);
+                      setCloudConflictPayload(null);
+                      cloudSyncReadyRef.current = true;
+                      setLastSyncedAt(getCurrentTimeStr());
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Scarica dal Cloud (consigliato)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setCloudConflictPayload(null);
+                      cloudSyncReadyRef.current = true;
+                      await pushToCloud();
+                    }}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                      isDark
+                        ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    Sovrascrivi Cloud con questo dispositivo
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {cloudMessage && (
+              <div
+                className={`rounded-xl border px-3 py-2.5 text-xs font-medium ${
+                  cloudMessage.includes('successo') ||
+                  cloudMessage.includes('creato')
+                    ? isDark
+                      ? 'bg-emerald-950/60 border-emerald-800 text-emerald-200'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : isDark
+                    ? 'bg-rose-950/60 border-rose-800 text-rose-200'
+                    : 'bg-rose-50 border-rose-200 text-rose-700'
+                }`}
+              >
+                {cloudMessage}
+              </div>
+            )}
+
+            {cloudSession?.access_token ? (
+              <div className="space-y-3">
+                <div
+                  className={`rounded-xl border p-3.5 space-y-1.5 ${subPanelClass}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-xs font-semibold ${
+                        isDark ? 'text-emerald-400' : 'text-emerald-700'
+                      }`}
+                    >
+                      ● Connesso e sincronizzato automaticamente
+                    </span>
+                    {lastSyncedAt && (
+                      <span
+                        className={`text-[11px] ${
+                          isDark ? 'text-slate-400' : 'text-slate-500'
+                        }`}
+                      >
+                        Aggiornato alle {lastSyncedAt}
+                      </span>
+                    )}
+                  </div>
+                  <p
+                    className={`text-sm font-bold ${
+                      isDark ? 'text-slate-100' : 'text-slate-900'
+                    }`}
+                  >
+                    {cloudSession.user?.email}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => pullFromCloud(cloudSession, false)}
+                    disabled={cloudStatus === 'syncing'}
+                    className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                      isDark
+                        ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        cloudStatus === 'syncing' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    Aggiorna ora
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cloudSyncReadyRef.current = true;
+                      pushToCloud();
+                    }}
+                    disabled={cloudStatus === 'syncing'}
+                    className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Cloud className="w-3.5 h-3.5" />
+                    Forza salvataggio
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCloudLogout}
+                    className={`ml-auto px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                      isDark
+                        ? 'border-rose-800/80 text-rose-400 hover:bg-rose-950/60'
+                        : 'border-rose-200 text-rose-600 hover:bg-rose-50'
+                    }`}
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Disconnetti
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleCloudAuthSubmit} className="space-y-3">
+                <div
+                  className={`inline-flex rounded-xl p-1 ${
+                    isDark ? 'bg-slate-800' : 'bg-slate-100'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setAuthMode('login')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      authMode === 'login'
+                        ? isDark
+                          ? 'bg-slate-900 text-indigo-400 shadow-sm'
+                          : 'bg-white text-indigo-600 shadow-sm'
+                        : isDark
+                        ? 'text-slate-400 hover:text-slate-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Accedi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAuthMode('signup')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      authMode === 'signup'
+                        ? isDark
+                          ? 'bg-slate-900 text-indigo-400 shadow-sm'
+                          : 'bg-white text-indigo-600 shadow-sm'
+                        : isDark
+                        ? 'text-slate-400 hover:text-slate-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Crea Account
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      className={`block text-xs font-semibold mb-1 ${
+                        isDark ? 'text-slate-300' : 'text-slate-600'
+                      }`}
+                    >
+                      Email
+                    </label>
+                    <input
+                      type="email"
+                      placeholder="tu@email.it"
+                      value={authEmail}
+                      onChange={(e) => setAuthEmail(e.target.value)}
+                      required
+                      className={`w-full rounded-xl border px-3 py-2 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className={`block text-xs font-semibold mb-1 ${
+                        isDark ? 'text-slate-300' : 'text-slate-600'
+                      }`}
+                    >
+                      Password
+                    </label>
+                    <input
+                      type="password"
+                      placeholder="Minimo 6 caratteri"
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      required
+                      className={`w-full rounded-xl border px-3 py-2 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvancedServerConfig((v) => !v)}
+                    className={`text-[11px] font-semibold cursor-pointer ${
+                      isDark
+                        ? 'text-slate-400 hover:text-slate-200'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {showAdvancedServerConfig
+                      ? '▾ Nascondi configurazione server Supabase'
+                      : '▸ Configurazione server Supabase (già preimpostata)'}
+                  </button>
+                </div>
+
+                {showAdvancedServerConfig && (
+                  <div
+                    className={`rounded-xl border p-3 space-y-2.5 ${subPanelClass}`}
+                  >
+                    <div>
+                      <label
+                        className={`block text-[11px] font-semibold mb-1 ${
+                          isDark ? 'text-slate-300' : 'text-slate-600'
+                        }`}
+                      >
+                        Supabase Project URL
+                      </label>
+                      <input
+                        type="url"
+                        placeholder="https://xyzcompany.supabase.co"
+                        value={cloudUrl}
+                        onChange={(e) => setCloudUrl(e.target.value)}
+                        required
+                        className={`w-full rounded-xl border px-3 py-1.5 text-xs ${inputSurfaceClass}`}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        className={`block text-[11px] font-semibold mb-1 ${
+                          isDark ? 'text-slate-300' : 'text-slate-600'
+                        }`}
+                      >
+                        Supabase Anon Public Key
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
+                        value={cloudAnonKey}
+                        onChange={(e) => setCloudAnonKey(e.target.value)}
+                        required
+                        className={`w-full rounded-xl border px-3 py-1.5 text-xs font-mono ${inputSurfaceClass}`}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={authLoading}
+                  className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer"
+                >
+                  {authLoading
+                    ? 'Connessione in corso...'
+                    : authMode === 'signup'
+                    ? 'Registrati e sincronizza'
+                    : 'Accedi e sincronizza'}
+                </button>
+              </form>
+            )}
+
+            <div
+              className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 ${
+                isDark ? 'border-slate-800' : 'border-slate-100'
+              }`}
+            >
+              <span
+                className={`text-xs font-medium ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                Backup manuale file JSON:
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportBackupFile}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                    isDark
+                      ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Esporta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => importFileInputRef.current?.click()}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                    isDark
+                      ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Importa
+                </button>
+                <input
+                  ref={importFileInputRef}
+                  type="file"
+                  accept="application/json"
+                  onChange={handleImportBackupFile}
+                  className="hidden"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
