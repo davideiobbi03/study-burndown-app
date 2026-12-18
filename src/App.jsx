@@ -736,6 +736,7 @@ function createDefaultExam(name = 'Biochimica Clinica') {
     totalPages: 450,
     reviewDays: 3,
     restDays: [0],
+    specificRestDays: [],
     targetPace: 20,
     whatIfEnabled: false,
     whatIfPace: 20,
@@ -874,6 +875,9 @@ export default function App() {
             ...parsed,
             exams: parsed.exams.map((ex) => ({
               ...ex,
+              specificRestDays: Array.isArray(ex.specificRestDays)
+                ? ex.specificRestDays
+                : [],
               whatIfEnabled: Boolean(ex.whatIfEnabled),
               whatIfPace:
                 ex.whatIfPace !== undefined && Number(ex.whatIfPace) > 0
@@ -1432,6 +1436,7 @@ export default function App() {
   const [logMode, setLogMode] = useState('daily');
   const [logDate, setLogDate] = useState(getTodayStr());
   const [logPagesInput, setLogPagesInput] = useState('');
+  const [specificRestDateInput, setSpecificRestDateInput] = useState('');
 
   const [editingLogDate, setEditingLogDate] = useState(null);
   const [editingLogPages, setEditingLogPages] = useState('');
@@ -1817,6 +1822,9 @@ export default function App() {
         ...payload.state,
         exams: payload.state.exams.map((ex) => ({
           ...ex,
+          specificRestDays: Array.isArray(ex.specificRestDays)
+            ? ex.specificRestDays
+            : [],
           whatIfEnabled: Boolean(ex.whatIfEnabled),
           whatIfPace:
             ex.whatIfPace !== undefined && Number(ex.whatIfPace) > 0
@@ -2860,6 +2868,7 @@ export default function App() {
       ...activeExam,
       id: `exam_${Date.now()}`,
       name: `${activeExam.name || 'Esame'} (Copia)`,
+      specificRestDays: [...(activeExam.specificRestDays || [])],
       logs: activeExam.logs.map((l) => ({ ...l })),
       pomodoroSessions: (activeExam.pomodoroSessions || []).map((s) => ({
         ...s,
@@ -2905,6 +2914,34 @@ export default function App() {
       ? current.filter((d) => d !== dayId)
       : [...current, dayId];
     updateActiveExam({ restDays: updated });
+  };
+
+  const handleAddSpecificRestDay = () => {
+    if (!specificRestDateInput) return;
+    const current = Array.isArray(activeExam.specificRestDays)
+      ? activeExam.specificRestDays
+      : [];
+    if (!current.includes(specificRestDateInput)) {
+      updateActiveExam(
+        {
+          specificRestDays: [...current, specificRestDateInput].sort(),
+        },
+        true
+      );
+    }
+    setSpecificRestDateInput('');
+  };
+
+  const handleRemoveSpecificRestDay = (dateToRemove) => {
+    const current = Array.isArray(activeExam.specificRestDays)
+      ? activeExam.specificRestDays
+      : [];
+    updateActiveExam(
+      {
+        specificRestDays: current.filter((d) => d !== dateToRemove),
+      },
+      true
+    );
   };
 
   const handleAddLog = (e) => {
@@ -2976,6 +3013,12 @@ export default function App() {
         ? activeExam.examDate
         : addDays(startDate, 14);
     const restDays = activeExam.restDays || [];
+    const specificRestDays = Array.isArray(activeExam.specificRestDays)
+      ? activeExam.specificRestDays
+      : [];
+    const isRestDate = (dStr) =>
+      restDays.includes(parseLocalDate(dStr).getDay()) ||
+      specificRestDays.includes(dStr);
 
     const allDates = [];
     let cursor = startDate;
@@ -2991,7 +3034,9 @@ export default function App() {
       Math.max(0, Number(activeExam.reviewDays) || 0),
       Math.max(0, totalCalendarDays - 1)
     );
-    const studyDeadline = addDays(examDate, -safeReviewDays);
+    // Es. esame 16/01 e 4 giorni di ripasso -> fine studio 11/01 (ripasso: 12, 13, 14, 15)
+    const studyDeadline =
+      safeReviewDays > 0 ? addDays(examDate, -(safeReviewDays + 1)) : examDate;
 
     const logMap = {};
     (activeExam.logs || []).forEach((l) => {
@@ -3003,9 +3048,7 @@ export default function App() {
     const completionPct = Math.min(100, (completedPages / totalPages) * 100);
 
     const studyDates = allDates.filter((d) => d <= studyDeadline);
-    const usefulStudyDates = studyDates.filter(
-      (d) => !restDays.includes(parseLocalDate(d).getDay())
-    );
+    const usefulStudyDates = studyDates.filter((d) => !isRestDate(d));
     const totalUsefulDays = Math.max(1, usefulStudyDates.length);
     const initialMinPace = totalPages / totalUsefulDays;
 
@@ -3066,8 +3109,7 @@ export default function App() {
     let idealRemainingAtCutoff = totalPages;
 
     allDates.forEach((d) => {
-      const dayOfWeek = parseLocalDate(d).getDay();
-      const isRest = restDays.includes(dayOfWeek);
+      const isRest = isRestDate(d);
       const isReview = d > studyDeadline;
 
       if (!isReview && !isRest) {
@@ -3115,9 +3157,7 @@ export default function App() {
       for (let i = 0; i < chartData.length; i++) {
         const pt = chartData[i];
         if (pt.rawDate >= projectionStartDate) {
-          const isRest = restDays.includes(
-            parseLocalDate(pt.rawDate).getDay()
-          );
+          const isRest = isRestDate(pt.rawDate);
           if (!isRest && projRem > 0) {
             projRem = Math.max(0, Number((projRem - realDailyAvg).toFixed(2)));
             if (projRem <= 0.01 && !estimatedFinishDate) {
@@ -3139,7 +3179,7 @@ export default function App() {
             : addDays(projectionStartDate, -1);
         while (projRem > 0.01 && projSteps < 365) {
           projCursor = addDays(projCursor, 1);
-          const isRest = restDays.includes(parseLocalDate(projCursor).getDay());
+          const isRest = isRestDate(projCursor);
           if (!isRest) {
             projRem = Math.max(0, projRem - realDailyAvg);
             if (projRem <= 0.01) {
@@ -3171,9 +3211,7 @@ export default function App() {
           if (pt.rawDate === realCutoffDate) {
             pt.whatIf = Number(realStartVal.toFixed(1));
           } else if (pt.rawDate >= projectionStartDate) {
-            const isRest = restDays.includes(
-              parseLocalDate(pt.rawDate).getDay()
-            );
+            const isRest = isRestDate(pt.rawDate);
             if (!isRest && wiRem > 0) {
               wiRem = Math.max(0, Number((wiRem - whatIfPace).toFixed(2)));
               if (wiRem <= 0.01 && !whatIfFinishDate) {
@@ -3196,7 +3234,7 @@ export default function App() {
           let wiSteps = 0;
           while (wiRem > 0.01 && wiSteps < 365) {
             wiCursor = addDays(wiCursor, 1);
-            const isRest = restDays.includes(parseLocalDate(wiCursor).getDay());
+            const isRest = isRestDate(wiCursor);
             if (!isRest) {
               wiRem = Math.max(0, wiRem - whatIfPace);
               if (wiRem <= 0.01) {
@@ -3322,7 +3360,7 @@ export default function App() {
     }
 
     // --- CALCOLO PAGINE DA FARE OGGI PER RIMETTERSI IN PARI ---
-    const isTodayRestDay = restDays.includes(parseLocalDate(today).getDay());
+    const isTodayRestDay = isRestDate(today);
     const isTodayReviewPeriod = today > studyDeadline;
     const todayIdealQuota =
       isTodayRestDay || isTodayReviewPeriod || remainingPages === 0
@@ -3378,6 +3416,9 @@ export default function App() {
     const sorted = [...(activeExam.logs || [])].sort((a, b) =>
       a.date.localeCompare(b.date)
     );
+    const specificRestDays = Array.isArray(activeExam.specificRestDays)
+      ? activeExam.specificRestDays
+      : [];
     let running = 0;
     return sorted
       .map((item) => {
@@ -3387,7 +3428,9 @@ export default function App() {
           ...item,
           cumulative: running,
           weekday: WEEKDAY_NAMES[dayIdx],
-          isRestDay: (activeExam.restDays || []).includes(dayIdx),
+          isRestDay:
+            (activeExam.restDays || []).includes(dayIdx) ||
+            specificRestDays.includes(item.date),
         };
       })
       .reverse();
@@ -5786,6 +5829,68 @@ export default function App() {
                 </div>
               </div>
 
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    className={`block text-[11px] font-semibold ${
+                      isDark ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
+                    Giorni Specifici di Stop
+                  </label>
+                  <span
+                    className={`text-[11px] ${
+                      isDark ? 'text-slate-500' : 'text-slate-400'
+                    }`}
+                  >
+                    {(activeExam.specificRestDays || []).length} aggiunti
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    value={specificRestDateInput}
+                    onChange={(e) => setSpecificRestDateInput(e.target.value)}
+                    className={`flex-1 rounded-xl border px-2.5 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddSpecificRestDay}
+                    disabled={!specificRestDateInput}
+                    className="h-9 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Aggiungi</span>
+                  </button>
+                </div>
+                {(activeExam.specificRestDays || []).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {[...(activeExam.specificRestDays || [])]
+                      .sort()
+                      .map((dStr) => (
+                        <span
+                          key={dStr}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${
+                            isDark
+                              ? 'bg-slate-800 border-slate-700 text-slate-200'
+                              : 'bg-slate-100 border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {formatShortDate(dStr)}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSpecificRestDay(dStr)}
+                            className={`p-0.5 rounded hover:bg-rose-500/20 hover:text-rose-500 transition cursor-pointer`}
+                            title="Rimuovi giorno di stop"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                  </div>
+                )}
+              </div>
+
               <div
                 className={`rounded-xl p-3 border space-y-1.5 text-xs ${subPanelClass}`}
               >
@@ -6472,2433 +6577,83 @@ export default function App() {
               </div>
 
               {zenAmbientEnabled && (
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex flex-wrap items-center gap-1">
-                    {ZEN_AMBIENT_TRACKS.map((tr) => (
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {ZEN_AMBIENT_TRACKS.map((track) => (
                       <button
-                        key={tr.id}
+                        key={track.id}
                         type="button"
-                        onClick={() => setZenAmbientTrack(tr.id)}
+                        onClick={() => setZenAmbientTrack(track.id)}
                         className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                          zenAmbientTrack === tr.id
+                          zenAmbientTrack === track.id
                             ? isDark
-                              ? 'bg-teal-300/20 text-teal-200'
-                              : 'bg-emerald-900 text-white'
+                              ? 'bg-teal-400/20 text-teal-200 border border-teal-300/30'
+                              : 'bg-emerald-900 text-white border border-emerald-900'
                             : isDark
-                            ? 'text-white/50 hover:text-white/80'
-                            : 'text-emerald-950/60 hover:text-emerald-950'
+                            ? 'bg-white/[0.04] text-white/60 hover:text-white border border-white/10'
+                            : 'bg-white text-emerald-950/70 hover:text-emerald-950 border border-emerald-950/10'
                         }`}
                       >
-                        {tr.label}
+                        {track.label}
                       </button>
                     ))}
                   </div>
 
-                  <input
-                    type="range"
-                    min="0.05"
-                    max="0.55"
-                    step="0.05"
-                    value={zenAmbientVolume}
-                    onChange={(e) => setZenAmbientVolume(Number(e.target.value))}
-                    aria-label="Volume sottofondo focus"
-                    className="w-24 accent-teal-600 cursor-pointer"
-                  />
+                  <div className="flex items-center gap-2 flex-1 min-w-[110px]">
+                    <Volume2
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        isDark ? 'text-white/45' : 'text-emerald-950/45'
+                      }`}
+                    />
+                    <input
+                      type="range"
+                      min="0.05"
+                      max="0.55"
+                      step="0.02"
+                      value={zenAmbientVolume}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setZenAmbientVolume(v);
+                        zenAmbientEngine.setVolume(v);
+                      }}
+                      className="w-full accent-teal-500 cursor-pointer"
+                    />
+                  </div>
                 </div>
               )}
             </div>
           </main>
 
-          <footer className="relative z-10 max-w-2xl w-full mx-auto space-y-2">
-            <div
-              className={`w-full h-1 rounded-full overflow-hidden ${
-                isDark ? 'bg-white/10' : 'bg-emerald-950/10'
-              }`}
-            >
-              <div
-                className={`h-full transition-all duration-300 ${
-                  isDark ? 'bg-teal-300/75' : 'bg-emerald-800/75'
-                }`}
-                style={{ width: `${pomoStats.progressPct}%` }}
-              />
-            </div>
-            <div
-              className={`flex items-center justify-between text-[11px] ${
-                isDark ? 'text-white/45' : 'text-emerald-950/50'
-              }`}
-            >
-              <span>
-                Oggi: {pomoStats.todayCount} pom (
-                {formatMinutesHuman(pomoStats.todayMinutes)})
-              </span>
-              <span>
-                {pomoRunning ? 'Attivo in background' : 'In pausa'}
-              </span>
-            </div>
+          <footer
+            className={`relative z-10 max-w-5xl w-full mx-auto flex items-center justify-center gap-6 text-xs pt-2 ${
+              isDark ? 'text-white/45' : 'text-emerald-950/50'
+            }`}
+          >
+            <span>
+              Oggi: <strong className="font-semibold">{pomoStats.todayCount}</strong>{' '}
+              pomodori ({formatMinutesHuman(pomoStats.todayMinutes)})
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              Totale: <strong className="font-semibold">{pomoStats.totalCount}</strong>
+            </span>
           </footer>
         </section>
       )}
 
-      {/* --- HEADER FULL-WIDTH OTTIMIZZATO PER MOBILE/TABLET PORTRAIT & LANDSCAPE --- */}
-      <header
-        className={`border-b sticky top-0 z-30 w-full transition-colors duration-200 pt-[env(safe-area-inset-top)] ${
-          isDark
-            ? 'bg-slate-900 border-slate-800 shadow-md shadow-slate-950/40'
-            : 'bg-white border-slate-200 shadow-sm'
-        }`}
-      >
-        <div className="w-full min-h-[58px] px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 sm:gap-3">
-          {/* RIGA 1 SINISTRA: ICONA + TITOLO */}
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-            <div className="bg-indigo-600 text-white p-1.5 sm:p-2 rounded-xl shadow-sm shrink-0">
-              {activeTab === 'tracker' ? (
-                <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />
-              ) : activeTab === 'libretto' ? (
-                <GraduationCap className="w-4 h-4 sm:w-5 sm:h-5" />
-              ) : (
-                <Stethoscope className="w-4 h-4 sm:w-5 sm:h-5" />
-              )}
-            </div>
-            <div className="min-w-0 flex flex-col justify-center">
-              <div className="flex items-center gap-1.5 leading-4">
-                <span
-                  className={`text-[10px] sm:text-xs font-semibold uppercase tracking-wider shrink-0 ${
-                    isDark ? 'text-indigo-400' : 'text-indigo-600'
-                  }`}
-                >
-                  StudyBurn
-                </span>
-                <span
-                  className={`shrink-0 hidden sm:inline ${
-                    isDark ? 'text-slate-600' : 'text-slate-300'
-                  }`}
-                >
-                  •
-                </span>
-                <span
-                  className={`text-xs truncate hidden sm:inline ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  {activeTab === 'tracker'
-                    ? 'Tracker Esami Universitari'
-                    : activeTab === 'libretto'
-                    ? 'Medicina • Anni & Blocchi'
-                    : 'Medicina • Reparti & Tirocini'}
-                </span>
-              </div>
-
-              {activeTab === 'tracker' ? (
-                <div className="h-[26px] flex items-center min-w-0">
-                  {isRenamingHeader ? (
-                    <div className="flex items-center gap-1.5 min-w-0 w-full">
-                      <input
-                        ref={headerRenameInputRef}
-                        type="text"
-                        value={activeExam.name}
-                        onChange={(e) =>
-                          updateActiveExam({ name: e.target.value })
-                        }
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === 'Escape') {
-                            setIsRenamingHeader(false);
-                          }
-                        }}
-                        className={`text-sm sm:text-base font-bold rounded-lg px-2 py-0.5 focus:outline-none w-full max-w-[260px] ${
-                          isDark
-                            ? 'text-slate-100 bg-slate-800 border border-indigo-500'
-                            : 'text-slate-900 bg-indigo-50/70 border border-indigo-300'
-                        }`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setIsRenamingHeader(false)}
-                        className={`p-1 rounded-lg cursor-pointer shrink-0 ${
-                          isDark
-                            ? 'bg-indigo-950 text-indigo-300 hover:bg-indigo-900'
-                            : 'bg-indigo-100 text-indigo-700 hover:bg-indigo-200'
-                        }`}
-                        title="Conferma nome"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setIsRenamingHeader(true)}
-                      className="group flex items-center gap-1.5 text-left min-w-0 max-w-full cursor-pointer"
-                      title="Clicca per rinominare questo esame"
-                    >
-                      <h1
-                        className={`text-base sm:text-lg font-bold tracking-tight transition truncate ${
-                          isDark
-                            ? 'text-slate-100 group-hover:text-indigo-400'
-                            : 'text-slate-900 group-hover:text-indigo-600'
-                        }`}
-                      >
-                        {activeExam.name || 'Esame senza nome'}
-                      </h1>
-                      <Edit3
-                        className={`w-3.5 h-3.5 transition shrink-0 ${
-                          isDark
-                            ? 'text-slate-500 group-hover:text-indigo-400'
-                            : 'text-slate-400 group-hover:text-indigo-600'
-                        }`}
-                      />
-                    </button>
-                  )}
-                </div>
-              ) : activeTab === 'libretto' ? (
-                <div className="h-[26px] flex items-center min-w-0">
-                  <h1
-                    className={`text-base sm:text-lg font-bold tracking-tight truncate ${
-                      isDark ? 'text-slate-100' : 'text-slate-900'
-                    }`}
-                  >
-                    Voti Blocchi ({selectedMedYear}° Anno)
-                  </h1>
-                </div>
-              ) : (
-                <div className="h-[26px] flex items-center min-w-0">
-                  <h1
-                    className={`text-base sm:text-lg font-bold tracking-tight truncate ${
-                      isDark ? 'text-slate-100' : 'text-slate-900'
-                    }`}
-                  >
-                    Tirocini Clinici ({tirociniStats.doneDays}/
-                    {tirociniStats.totalDays} gg)
-                  </h1>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* RIGA 1 DESTRA: CLOUD SYNC + TEMA CHIARO/SCURO */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 lg:order-3">
-            <button
-              type="button"
-              onClick={() => setShowCloudModal(true)}
-              className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
-                cloudSession?.access_token
-                  ? cloudStatus === 'error'
-                    ? isDark
-                      ? 'bg-rose-950/70 border-rose-800 text-rose-300'
-                      : 'bg-rose-50 border-rose-200 text-rose-700'
-                    : isDark
-                    ? 'bg-emerald-950/60 border-emerald-800/80 text-emerald-300 hover:bg-emerald-950'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
-                  : isDark
-                  ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-              }`}
-              title={
-                cloudSession?.access_token
-                  ? `Sincronizzato (${cloudSession.user?.email || 'Account'})`
-                  : 'Attiva sincronizzazione multi-dispositivo (MacBook / iPad)'
-              }
-            >
-              {cloudStatus === 'syncing' ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-400" />
-              ) : cloudSession?.access_token ? (
-                <Cloud className="w-3.5 h-3.5" />
-              ) : (
-                <CloudOff className="w-3.5 h-3.5 opacity-70" />
-              )}
-              <span className="hidden sm:inline">
-                {cloudStatus === 'syncing'
-                  ? 'Sync...'
-                  : cloudSession?.access_token
-                  ? 'Cloud'
-                  : 'Sync'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsDark((d) => !d)}
-              className={`h-8 w-8 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-xl border transition cursor-pointer shrink-0 ${
-                isDark
-                  ? 'bg-slate-800 border-slate-700 text-amber-400 hover:bg-slate-700'
-                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-              title={
-                isDark ? 'Passa alla modalità chiara' : 'Passa alla modalità scura'
-              }
-              aria-label={
-                isDark ? 'Passa alla modalità chiara' : 'Passa alla modalità scura'
-              }
-            >
-              {isDark ? (
-                <Sun className="w-4 h-4" />
-              ) : (
-                <Moon className="w-4 h-4" />
-              )}
-            </button>
-          </div>
-
-          {/* RIGA 2 SU MOBILE / CENTRO-DESTRA SU DESKTOP: SWITCHER 3 SCHERMATE */}
-          <div className="w-full lg:w-auto flex items-center justify-between lg:justify-end gap-2 lg:order-2">
-            <div
-              className={`grid grid-cols-3 lg:inline-flex w-full lg:w-auto rounded-xl p-1 border shrink-0 ${
-                isDark
-                  ? 'bg-slate-800/90 border-slate-700'
-                  : 'bg-slate-100 border-slate-200/80'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => handleSwitchTab('tracker')}
-                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                  activeTab === 'tracker'
-                    ? isDark
-                      ? 'bg-slate-900 text-indigo-400 shadow-xs'
-                      : 'bg-white text-indigo-600 shadow-xs'
-                    : isDark
-                    ? 'text-slate-400 hover:text-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                <span>Tracker</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchTab('libretto')}
-                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                  activeTab === 'libretto'
-                    ? isDark
-                      ? 'bg-slate-900 text-indigo-400 shadow-xs'
-                      : 'bg-white text-indigo-600 shadow-xs'
-                    : isDark
-                    ? 'text-slate-400 hover:text-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                <span>Voti Blocchi</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchTab('tirocinio')}
-                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                  activeTab === 'tirocinio'
-                    ? isDark
-                      ? 'bg-slate-900 text-indigo-400 shadow-xs'
-                      : 'bg-white text-indigo-600 shadow-xs'
-                    : isDark
-                    ? 'text-slate-400 hover:text-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Stethoscope className="w-3.5 h-3.5 shrink-0" />
-                <span>Tirocini</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* BARRA SECONDARIA ESAMI (SOLO NEL TRACKER STUDIO) */}
-        {activeTab === 'tracker' && (
-          <div
-            className={`border-t px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 ${
-              isDark
-                ? 'border-slate-800/80 bg-slate-900/70'
-                : 'border-slate-100 bg-slate-50/70'
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[200px]">
-              <select
-                value={activeExam.id}
-                onChange={(e) => {
-                  setIsRenamingHeader(false);
-                  setState((prev) => ({
-                    ...prev,
-                    activeExamId: e.target.value,
-                  }));
-                }}
-                aria-label="Seleziona esame"
-                className={`h-8 text-xs sm:text-sm font-semibold rounded-xl px-2.5 border focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer flex-1 sm:flex-initial sm:min-w-[180px] max-w-[260px] truncate ${
-                  isDark
-                    ? 'bg-slate-800 border-slate-700 text-slate-100'
-                    : 'bg-white border-slate-200 text-slate-800'
-                }`}
-              >
-                {state.exams.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.name || 'Esame senza nome'}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                onClick={handleCreateExam}
-                className="h-8 inline-flex items-center gap-1 px-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer shrink-0"
-                title="Crea nuovo esame"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Nuovo</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDuplicateExam}
-                className={`h-8 w-8 inline-flex items-center justify-center rounded-xl border transition cursor-pointer shrink-0 ${
-                  isDark
-                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
-                }`}
-                title="Duplica questo esame"
-                aria-label="Duplica questo esame"
-              >
-                <Copy className="w-3.5 h-3.5" />
-              </button>
-
-              {undoStack.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleUndo}
-                  className={`h-8 inline-flex items-center gap-1 px-2.5 rounded-xl border text-xs font-medium transition cursor-pointer shrink-0 ${
-                    isDark
-                      ? 'bg-amber-950/70 hover:bg-amber-900/70 text-amber-300 border-amber-800/80'
-                      : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
-                  }`}
-                  title="Annulla ultima modifica"
-                >
-                  <Undo2 className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Annulla</span>
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleToggleAllTrackerSections}
-                className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer shrink-0 ${
-                  isDark
-                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
-                title={
-                  areAllSectionsCollapsed
-                    ? 'Espandi tutte le sezioni'
-                    : 'Comprimi tutte le sezioni'
-                }
-              >
-                <ChevronsUpDown className="w-3.5 h-3.5" />
-                <span>
-                  {areAllSectionsCollapsed ? 'Espandi tutto' : 'Comprimi tutto'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsReorderMode((v) => !v)}
-                className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer shrink-0 ${
-                  isReorderMode
-                    ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
-                    : isDark
-                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
-                title="Personalizza la disposizione delle sezioni"
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">
-                  {isReorderMode ? 'Fine' : 'Layout'}
-                </span>
-              </button>
-            </div>
-          </div>
-        )}
-      </header>
-
-      {/* --- SCHERMATA 1: TRACKER STUDIO --- */}
-      {activeTab === 'tracker' && (
-        <main className="w-full px-3 sm:px-6 lg:px-8 py-3.5 sm:py-5 space-y-3.5 sm:space-y-4">
-          {isReorderMode && (
-            <div
-              className={`rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-sm ${
-                isDark
-                  ? 'bg-indigo-950/60 border-indigo-800/80 text-indigo-100'
-                  : 'bg-indigo-50 border-indigo-200 text-indigo-950'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 text-xs sm:text-sm">
-                <LayoutGrid
-                  className={`w-4 h-4 shrink-0 ${
-                    isDark ? 'text-indigo-400' : 'text-indigo-600'
-                  }`}
-                />
-                <span>
-                  <strong>Personalizza layout:</strong> usa le frecce (Su, Giù,
-                  Sposta colonna) in alto a destra su ogni riquadro oppure
-                  trascina da <GripVertical className="w-3.5 h-3.5 inline" />.
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                {isCustomLayout && (
-                  <button
-                    type="button"
-                    onClick={handleResetLayout}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                      isDark
-                        ? 'bg-slate-900 border-indigo-800 text-indigo-300 hover:bg-slate-800'
-                        : 'bg-white border-indigo-200 text-indigo-700 hover:bg-indigo-100'
-                    }`}
-                  >
-                    Ripristina ordine predefinito
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setIsReorderMode(false)}
-                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer"
-                >
-                  Salva e chiudi
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 1. BANNER DINAMICO COMPATTO */}
-          <section
-            className={`rounded-2xl border p-3 sm:p-4 transition-colors duration-300 shadow-sm ${statusStyles.wrapper}`}
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div
-                  className={`p-2 rounded-xl shrink-0 shadow-sm mt-0.5 ${statusStyles.iconBg}`}
-                >
-                  <StatusIcon className="w-5 h-5" />
-                </div>
-                <div className="space-y-0.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border ${statusStyles.badge}`}
-                    >
-                      {analytics.statusTitle}
-                    </span>
-                    <span
-                      className={`text-[11px] font-medium ${
-                        isDark ? 'text-slate-400' : 'text-slate-600'
-                      }`}
-                    >
-                      Appello: {formatShortDate(activeExam.examDate)} • Fine
-                      lettura: {formatShortDate(analytics.studyDeadline)}
-                    </span>
-                  </div>
-                  <h2
-                    className={`text-sm sm:text-base font-bold leading-snug ${statusStyles.headlineColor}`}
-                  >
-                    {analytics.statusHeadline}
-                  </h2>
-                  <p
-                    className={`text-xs leading-relaxed ${statusStyles.detailColor}`}
-                  >
-                    {analytics.statusDetail}
-                  </p>
-                </div>
-              </div>
-
-              <div
-                className={`shrink-0 flex sm:flex-col items-center sm:items-end justify-between sm:justify-center rounded-xl px-3 py-2 border backdrop-blur-xs gap-2 sm:gap-0.5 ${
-                  isDark
-                    ? 'bg-slate-900/80 border-slate-700/80'
-                    : 'bg-white/80 border-black/5'
-                }`}
-              >
-                <span
-                  className={`text-[10px] font-semibold uppercase tracking-wide ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Ritmo Richiesto
-                </span>
-                <div className="flex items-baseline gap-1">
-                  <span
-                    className={`text-xl sm:text-2xl font-black tracking-tight ${
-                      isDark ? 'text-slate-100' : 'text-slate-900'
-                    }`}
-                  >
-                    {analytics.newRequiredPace.toFixed(1)}
-                  </span>
-                  <span
-                    className={`text-xs font-semibold ${
-                      isDark ? 'text-slate-400' : 'text-slate-600'
-                    }`}
-                  >
-                    pag/gg
-                  </span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* 2. RIEPILOGO NUMERICO (4 KPI COMPATTATE) */}
-          <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-            <div
-              className={`rounded-2xl border p-3 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`text-[11px] font-semibold uppercase tracking-wide ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Pagine Completate
-                </span>
-                <span
-                  className={`text-xs font-bold px-2 py-0.5 rounded-full ${indigoPillClass}`}
-                >
-                  {analytics.completionPct.toFixed(0)}%
-                </span>
-              </div>
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <span
-                  className={`text-xl sm:text-2xl font-extrabold ${
-                    isDark ? 'text-slate-100' : 'text-slate-900'
-                  }`}
-                >
-                  {analytics.completedPages}
-                </span>
-                <span
-                  className={`text-xs font-medium ${
-                    isDark ? 'text-slate-500' : 'text-slate-400'
-                  }`}
-                >
-                  / {analytics.totalPages} pag
-                </span>
-              </div>
-              <div
-                className={`mt-2 w-full h-1.5 rounded-full overflow-hidden ${
-                  isDark ? 'bg-slate-800' : 'bg-slate-100'
-                }`}
-              >
-                <div
-                  className="bg-indigo-600 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${analytics.completionPct}%` }}
-                />
-              </div>
-            </div>
-
-            <div
-              className={`rounded-2xl border p-3 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`text-[11px] font-semibold uppercase tracking-wide ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Da Fare Oggi
-                </span>
-                <Target
-                  className={`w-4 h-4 ${
-                    analytics.remainingPages === 0
-                      ? isDark
-                        ? 'text-emerald-400'
-                        : 'text-emerald-600'
-                      : analytics.catchUpPagesToday === 0
-                      ? isDark
-                        ? 'text-emerald-400'
-                        : 'text-emerald-600'
-                      : isDark
-                      ? 'text-amber-400'
-                      : 'text-amber-600'
-                  }`}
-                />
-              </div>
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <span
-                  className={`text-xl sm:text-2xl font-extrabold ${
-                    analytics.remainingPages === 0 ||
-                    analytics.catchUpPagesToday === 0
-                      ? isDark
-                        ? 'text-emerald-400'
-                        : 'text-emerald-600'
-                      : isDark
-                      ? 'text-amber-400'
-                      : 'text-amber-600'
-                  }`}
-                >
-                  {analytics.remainingPages === 0
-                    ? '0'
-                    : analytics.catchUpPagesToday}
-                </span>
-                <span
-                  className={`text-xs font-medium ${
-                    isDark ? 'text-slate-500' : 'text-slate-400'
-                  }`}
-                >
-                  pag
-                </span>
-              </div>
-              <p
-                className={`mt-1 text-[11px] truncate ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                {analytics.remainingPages === 0
-                  ? 'Programma completato!'
-                  : analytics.catchUpPagesToday === 0
-                  ? analytics.aheadPagesToday > 0
-                    ? `In pari (+${analytics.aheadPagesToday} pag di scorta)`
-                    : 'In pari con la tabella!'
-                  : analytics.todayLoggedPages > 0
-                  ? `Fatte oggi: ${analytics.todayLoggedPages} pag`
-                  : analytics.isTodayRestDay
-                  ? 'Giorno di pausa (recupero)'
-                  : `Quota oggi: ${Math.ceil(analytics.todayIdealQuota)} pag`}
-              </p>
-            </div>
-
-            <div
-              className={`rounded-2xl border p-3 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`text-[11px] font-semibold uppercase tracking-wide ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Giorni All&apos;Appello
-                </span>
-                <Calendar
-                  className={`w-4 h-4 ${
-                    isDark ? 'text-slate-500' : 'text-slate-400'
-                  }`}
-                />
-              </div>
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <span
-                  className={`text-xl sm:text-2xl font-extrabold ${
-                    isDark ? 'text-slate-100' : 'text-slate-900'
-                  }`}
-                >
-                  {analytics.daysToExam}
-                </span>
-                <span
-                  className={`text-xs font-medium ${
-                    isDark ? 'text-slate-500' : 'text-slate-400'
-                  }`}
-                >
-                  gg
-                </span>
-              </div>
-              <p
-                className={`mt-1 text-[11px] ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                Utili studio:{' '}
-                <strong
-                  className={isDark ? 'text-slate-200' : 'text-slate-700'}
-                >
-                  {analytics.remainingUsefulDays} gg
-                </strong>
-              </p>
-            </div>
-
-            <div
-              className={`rounded-2xl border p-3 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`text-[11px] font-semibold uppercase tracking-wide ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Ritmo Reale vs Iniziale
-                </span>
-                <Clock
-                  className={`w-4 h-4 ${
-                    isDark ? 'text-indigo-400' : 'text-indigo-500'
-                  }`}
-                />
-              </div>
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <span
-                  className={`text-xl sm:text-2xl font-extrabold ${
-                    isDark ? 'text-slate-100' : 'text-slate-900'
-                  }`}
-                >
-                  {analytics.realDailyAvg.toFixed(1)}
-                </span>
-                <span
-                  className={`text-xs font-medium ${
-                    isDark ? 'text-slate-500' : 'text-slate-400'
-                  }`}
-                >
-                  pag/gg
-                </span>
-              </div>
-              <p
-                className={`mt-1 text-[11px] ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                Iniziale:{' '}
-                <strong
-                  className={isDark ? 'text-slate-200' : 'text-slate-700'}
-                >
-                  {analytics.initialMinPace.toFixed(1)} pag/gg
-                </strong>
-              </p>
-            </div>
-          </section>
-
-          {/* 3. GRIGLIA PRINCIPALE RIORDINABILE E CON SEZIONI A SCOMPARSA */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 sm:gap-4 items-start">
-            {layout.left.length > 0 && (
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  if (!dragOverTarget || dragOverTarget.col !== 'left') {
-                    setDragOverTarget({
-                      col: 'left',
-                      index: layout.left.length,
-                    });
-                  }
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  handleDropSection('left', layout.left.length);
-                }}
-                className={`${
-                  layout.right.length > 0 ? 'xl:col-span-8' : 'xl:col-span-12'
-                } space-y-3.5 sm:space-y-4 min-h-[120px]`}
-              >
-                {layout.left.map((secId, idx) =>
-                  renderSection(secId, 'left', idx, layout.left.length)
-                )}
-              </div>
-            )}
-
-            {layout.right.length > 0 && (
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  if (!dragOverTarget || dragOverTarget.col !== 'right') {
-                    setDragOverTarget({
-                      col: 'right',
-                      index: layout.right.length,
-                    });
-                  }
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  handleDropSection('right', layout.right.length);
-                }}
-                className={`${
-                  layout.left.length > 0 ? 'xl:col-span-4' : 'xl:col-span-12'
-                } space-y-3.5 sm:space-y-4 min-h-[120px]`}
-              >
-                {layout.right.map((secId, idx) =>
-                  renderSection(secId, 'right', idx, layout.right.length)
-                )}
-              </div>
-            )}
-          </div>
-        </main>
-      )}
-
-      {/* --- SCHERMATA 2: VOTI BLOCCHI (1° - 6° ANNO MEDICINA) --- */}
-      {activeTab === 'libretto' && (
-        <main className="w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-5">
-          <section
-            className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm space-y-3 ${cardSurfaceClass}`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2
-                  className={`text-sm sm:text-base font-bold ${
-                    isDark ? 'text-slate-100' : 'text-slate-900'
-                  }`}
-                >
-                  Anno di Corso (Medicina e Chirurgia)
-                </h2>
-                <p
-                  className={`text-xs ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Seleziona un anno per visualizzare, riordinare o aggiungere i
-                  blocchi d&apos;esame
-                </p>
-              </div>
-              <span
-                className={`text-xs font-semibold px-2.5 py-1 rounded-xl ${indigoPillClass}`}
-              >
-                {selectedMedYear}° Anno selezionato
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-              {[1, 2, 3, 4, 5, 6].map((yr) => {
-                const yrBlocks = medYears[yr] || [];
-                const active = selectedMedYear === yr;
-                return (
-                  <button
-                    key={yr}
-                    type="button"
-                    onClick={() => {
-                      setSelectedMedYear(yr);
-                      setEditingBlockId(null);
-                      setIsBlockReorderMode(false);
-                    }}
-                    className={`rounded-xl p-2.5 border text-left transition cursor-pointer flex flex-col justify-between ${
-                      active
-                        ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
-                        : isDark
-                        ? 'bg-slate-800/70 border-slate-700/80 text-slate-200 hover:bg-slate-800'
-                        : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-sm sm:text-base font-extrabold">
-                        {yr}° Anno
-                      </span>
-                      <span
-                        className={`text-[11px] font-bold px-1.5 py-0.5 rounded-md ${
-                          active
-                            ? 'bg-white/20 text-white'
-                            : isDark
-                            ? 'bg-slate-700 text-slate-300'
-                            : 'bg-white text-slate-600 border border-slate-200'
-                        }`}
-                      >
-                        {yrBlocks.length}
-                      </span>
-                    </div>
-                    <span
-                      className={`text-[11px] mt-1 truncate ${
-                        active
-                          ? 'text-indigo-100'
-                          : isDark
-                          ? 'text-slate-400'
-                          : 'text-slate-500'
-                      }`}
-                    >
-                      {yrBlocks.length === 1
-                        ? '1 blocco'
-                        : `${yrBlocks.length} blocchi`}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          <section
-            className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm ${cardSurfaceClass}`}
-          >
-            <form
-              onSubmit={handleAddMedBlock}
-              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
-            >
-              <div className="flex-1">
-                <label className="sr-only">Nome nuovo blocco</label>
-                <input
-                  type="text"
-                  placeholder={`Nuovo blocco del ${selectedMedYear}° anno (es. Anatomia Umana, Patologia Generale...)`}
-                  value={newBlockName}
-                  onChange={(e) => setNewBlockName(e.target.value)}
-                  required
-                  className={`w-full rounded-xl border px-3.5 py-2 text-sm font-medium ${inputMutedSurfaceClass}`}
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="submit"
-                  className="flex-1 sm:flex-initial min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer shrink-0"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Aggiungi Blocco</span>
-                </button>
-
-                {currentYearBlocks.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleToggleAllCurrentBlocks}
-                    className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0 ${
-                      isDark
-                        ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                    }`}
-                    title={
-                      areAllCurrentBlocksExpanded
-                        ? 'Chiudi tutti i blocchi'
-                        : 'Apri tutti i blocchi'
-                    }
-                  >
-                    <ChevronsUpDown className="w-4 h-4" />
-                    <span className="hidden md:inline">
-                      {areAllCurrentBlocksExpanded
-                        ? 'Chiudi tutti'
-                        : 'Apri tutti'}
-                    </span>
-                  </button>
-                )}
-
-                {currentYearBlocks.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setIsBlockReorderMode((v) => !v)}
-                    className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0 ${
-                      isBlockReorderMode
-                        ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
-                        : isDark
-                        ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                    }`}
-                    title="Riordina i blocchi di questo anno"
-                  >
-                    <LayoutGrid className="w-4 h-4" />
-                    <span className="hidden sm:inline">
-                      {isBlockReorderMode ? 'Fine' : 'Ordina'}
-                    </span>
-                  </button>
-                )}
-              </div>
-            </form>
-
-            {isBlockReorderMode && currentYearBlocks.length > 1 && (
-              <div
-                className={`mt-3 rounded-xl border p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
-                  isDark
-                    ? 'bg-indigo-950/60 border-indigo-800/80 text-indigo-100'
-                    : 'bg-indigo-50 border-indigo-200 text-indigo-950'
-                }`}
-              >
-                <span>
-                  Usa le frecce Su/Giù su ogni blocco oppure trascina dall&apos;icona{' '}
-                  <GripVertical className="w-3.5 h-3.5 inline" /> per cambiare
-                  l&apos;ordine.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsBlockReorderMode(false)}
-                  className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
-                >
-                  Salva ordine
-                </button>
-              </div>
-            )}
-          </section>
-
-          {currentYearBlocks.length === 0 ? (
-            <div
-              className={`rounded-2xl border border-dashed p-8 text-center space-y-2 ${
-                isDark
-                  ? 'border-slate-800 bg-slate-900/40 text-slate-400'
-                  : 'border-slate-300 bg-white text-slate-500'
-              }`}
-            >
-              <GraduationCap className="w-8 h-8 mx-auto opacity-50" />
-              <p className="text-sm font-semibold">
-                Nessun blocco inserito per il {selectedMedYear}° anno
-              </p>
-              <p className="text-xs">
-                Aggiungi un blocco qui sopra e poi inserisci le singole materie
-                con i relativi CFU per calcolare automaticamente la media
-                ponderata del blocco.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-              {currentYearBlocks.map((block, bIdx) => {
-                const isExpanded = Boolean(expandedBlocks[block.id]);
-                const totalCfu = block.subjects.reduce(
-                  (acc, s) => acc + (Number(s.cfu) || 0),
-                  0
-                );
-                const gradedSubs = block.subjects.filter(
-                  (s) =>
-                    s.grade !== null &&
-                    s.grade !== '' &&
-                    Number(s.grade) >= 18
-                );
-                const gradedCfu = gradedSubs.reduce(
-                  (acc, s) => acc + (Number(s.cfu) || 0),
-                  0
-                );
-                const weightedSum = gradedSubs.reduce(
-                  (acc, s) =>
-                    acc + Number(s.grade) * (Number(s.cfu) || 0),
-                  0
-                );
-                const blockWeightedAvg =
-                  gradedCfu > 0 ? weightedSum / gradedCfu : null;
-                const blockRoundedGrade =
-                  blockWeightedAvg !== null
-                    ? Math.round(blockWeightedAvg)
-                    : null;
-                const allGraded =
-                  block.subjects.length > 0 &&
-                  gradedSubs.length === block.subjects.length;
-                const all30L =
-                  allGraded &&
-                  gradedSubs.every((s) => Number(s.grade) === 30 && s.lode);
-
-                const draft = newSubjectDrafts[block.id] || {
-                  name: '',
-                  cfu: '6',
-                  grade: '',
-                };
-
-                const isBeingDragged = draggedBlockId === block.id;
-                const isDropTargetBefore =
-                  dragOverBlockIdx === bIdx && draggedBlockId !== block.id;
-
-                const blockOrderBtnClass = `p-1.5 rounded-lg disabled:opacity-30 disabled:pointer-events-none transition cursor-pointer ${
-                  isDark
-                    ? 'hover:bg-slate-700/80 hover:text-slate-100'
-                    : 'hover:bg-white hover:text-slate-900 hover:shadow-2xs'
-                }`;
-
-                return (
-                  <section
-                    key={block.id}
-                    draggable={blockDragReadyId === block.id}
-                    onDragStart={(e) => {
-                      setDraggedBlockId(block.id);
-                      e.dataTransfer.effectAllowed = 'move';
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      if (dragOverBlockIdx !== bIdx) {
-                        setDragOverBlockIdx(bIdx);
-                      }
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handleDropMedBlock(bIdx);
-                    }}
-                    onDragEnd={() => {
-                      setDraggedBlockId(null);
-                      setDragOverBlockIdx(null);
-                      setBlockDragReadyId(null);
-                    }}
-                    className={`rounded-2xl border shadow-sm transition-all ${cardSurfaceClass} ${
-                      isExpanded ? 'p-3.5 sm:p-4 space-y-3.5' : 'p-3 sm:p-3.5'
-                    } ${isBeingDragged ? 'opacity-45 scale-[0.99]' : ''} ${
-                      isDropTargetBefore
-                        ? `ring-2 ring-indigo-500 ring-offset-4 ${
-                            isDark
-                              ? 'ring-offset-slate-950'
-                              : 'ring-offset-slate-50'
-                          }`
-                        : ''
-                    } ${
-                      isBlockReorderMode
-                        ? isDark
-                          ? 'ring-2 ring-indigo-500/45'
-                          : 'ring-2 ring-indigo-300/80'
-                        : ''
-                    }`}
-                  >
-                    <div
-                      className={`flex flex-wrap items-center justify-between gap-2.5 ${
-                        isExpanded
-                          ? `pb-3 border-b ${
-                              isDark ? 'border-slate-800' : 'border-slate-100'
-                            }`
-                          : ''
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <button
-                          type="button"
-                          onClick={() => toggleBlockExpanded(block.id)}
-                          className={`p-1.5 rounded-xl border transition cursor-pointer shrink-0 ${
-                            isDark
-                              ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-white'
-                              : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                          }`}
-                          title={
-                            isExpanded
-                              ? 'Comprimi materie del blocco'
-                              : 'Espandi materie del blocco'
-                          }
-                          aria-expanded={isExpanded}
-                        >
-                          {isExpanded ? (
-                            <ChevronDown className="w-4 h-4" />
-                          ) : (
-                            <ChevronRight className="w-4 h-4" />
-                          )}
-                        </button>
-
-                        {editingBlockId === block.id ? (
-                          <div className="flex items-center gap-1.5 flex-1">
-                            <input
-                              type="text"
-                              value={editingBlockTitle}
-                              onChange={(e) =>
-                                setEditingBlockTitle(e.target.value)
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter')
-                                  handleRenameMedBlock(
-                                    selectedMedYear,
-                                    block.id
-                                  );
-                                if (e.key === 'Escape')
-                                  setEditingBlockId(null);
-                              }}
-                              className={`text-sm sm:text-base font-bold rounded-lg px-2.5 py-1 flex-1 ${inputSurfaceClass}`}
-                              autoFocus
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleRenameMedBlock(selectedMedYear, block.id)
-                              }
-                              className="p-1.5 rounded-lg bg-indigo-600 text-white cursor-pointer"
-                              title="Salva nome blocco"
-                            >
-                              <Check className="w-4 h-4" />
-                            </button>
-                          </div>
-                        ) : (
-                          <div
-                            onClick={() => toggleBlockExpanded(block.id)}
-                            className="min-w-0 flex-1 cursor-pointer select-none"
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <h3
-                                className={`text-sm sm:text-base font-bold truncate ${
-                                  isDark ? 'text-slate-100' : 'text-slate-900'
-                                }`}
-                              >
-                                {block.name}
-                              </h3>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setEditingBlockId(block.id);
-                                  setEditingBlockTitle(block.name);
-                                }}
-                                className={`p-1 rounded-lg transition cursor-pointer shrink-0 ${
-                                  isDark
-                                    ? 'text-slate-500 hover:text-slate-200 hover:bg-slate-800'
-                                    : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
-                                }`}
-                                title="Rinomina blocco"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            <p
-                              className={`text-[11px] ${
-                                isDark ? 'text-slate-400' : 'text-slate-500'
-                              }`}
-                            >
-                              {block.subjects.length}{' '}
-                              {block.subjects.length === 1
-                                ? 'materia'
-                                : 'materie'}{' '}
-                              • {totalCfu} CFU totali ({gradedCfu} CFU
-                              verbalizzati)
-                            </p>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        {blockWeightedAvg !== null ? (
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={`px-2 py-1 rounded-xl text-[11px] font-semibold border ${
-                                isDark
-                                  ? 'bg-slate-800 border-slate-700 text-slate-300'
-                                  : 'bg-slate-50 border-slate-200 text-slate-700'
-                              }`}
-                              title="Media ponderata esatta sulle materie con voto"
-                            >
-                              Media: {blockWeightedAvg.toFixed(2)}
-                            </span>
-                            <span
-                              className={`px-2.5 py-1 rounded-xl text-xs font-extrabold border ${
-                                allGraded
-                                  ? isDark
-                                    ? 'bg-emerald-950/75 text-emerald-300 border-emerald-800'
-                                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                  : indigoPillClass
-                              }`}
-                              title="Voto finale del blocco arrotondato"
-                            >
-                              {all30L ? '30L' : `${blockRoundedGrade}/30`}
-                            </span>
-                          </div>
-                        ) : (
-                          <span
-                            className={`px-2.5 py-1 rounded-xl text-xs font-semibold border ${
-                              isDark
-                                ? 'bg-slate-800 border-slate-700 text-slate-400'
-                                : 'bg-slate-100 border-slate-200 text-slate-500'
-                            }`}
-                          >
-                            Nessun voto
-                          </span>
-                        )}
-
-                        {currentYearBlocks.length > 1 && (
-                          <div
-                            role="group"
-                            aria-label="Controlli ordine blocco"
-                            className={`inline-flex items-center gap-0.5 rounded-xl p-0.5 border transition-colors shrink-0 ${
-                              isBlockReorderMode
-                                ? isDark
-                                  ? 'bg-indigo-950/80 border-indigo-700/90 text-indigo-300 shadow-xs'
-                                  : 'bg-indigo-50/90 border-indigo-200 text-indigo-700 shadow-xs'
-                                : isDark
-                                ? 'bg-slate-800/80 border-slate-700/80 text-slate-400'
-                                : 'bg-slate-100/80 border-slate-200/80 text-slate-500'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => moveBlockUp(bIdx)}
-                              disabled={bIdx === 0}
-                              className={blockOrderBtnClass}
-                              title="Sposta blocco in alto"
-                              aria-label="Sposta blocco in alto"
-                            >
-                              <ArrowUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => moveBlockDown(bIdx)}
-                              disabled={bIdx === currentYearBlocks.length - 1}
-                              className={blockOrderBtnClass}
-                              title="Sposta blocco in basso"
-                              aria-label="Sposta blocco in basso"
-                            >
-                              <ArrowDown className="w-3.5 h-3.5" />
-                            </button>
-                            <span
-                              onMouseDown={() => setBlockDragReadyId(block.id)}
-                              onMouseUp={() => setBlockDragReadyId(null)}
-                              onMouseLeave={() => setBlockDragReadyId(null)}
-                              className={`hidden md:inline-flex p-1.5 rounded-lg cursor-grab active:cursor-grabbing transition ${
-                                isDark
-                                  ? 'hover:bg-slate-700/80 hover:text-slate-100'
-                                  : 'hover:bg-white hover:text-slate-900'
-                              }`}
-                              title="Trascina per riordinare"
-                              aria-hidden="true"
-                            >
-                              <GripVertical className="w-3.5 h-3.5" />
-                            </span>
-                          </div>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleDeleteMedBlock(selectedMedYear, block.id)
-                          }
-                          className={`p-1.5 rounded-xl transition cursor-pointer ${
-                            isDark
-                              ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
-                              : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-                          }`}
-                          title="Elimina blocco"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {isExpanded && (
-                      <>
-                        {block.subjects.length === 0 ? (
-                          <div
-                            className={`rounded-xl border border-dashed p-3.5 text-center text-xs ${
-                              isDark
-                                ? 'border-slate-800 text-slate-400 bg-slate-800/30'
-                                : 'border-slate-200 text-slate-500 bg-slate-50/50'
-                            }`}
-                          >
-                            Nessuna materia in questo blocco. Aggiungine una qui
-                            sotto.
-                          </div>
-                        ) : (
-                          <div className="space-y-2">
-                            {block.subjects.map((sub) => {
-                              const selectVal =
-                                sub.grade === null || sub.grade === ''
-                                  ? ''
-                                  : Number(sub.grade) === 30 && sub.lode
-                                  ? '30L'
-                                  : String(sub.grade);
-
-                              return (
-                                <div
-                                  key={sub.id}
-                                  className={`rounded-xl border p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-                                    isDark
-                                      ? 'bg-slate-800/55 border-slate-700/80'
-                                      : 'bg-slate-50/80 border-slate-200/80'
-                                  }`}
-                                >
-                                  <div className="min-w-0 flex-1">
-                                    <input
-                                      type="text"
-                                      value={sub.name}
-                                      onChange={(e) =>
-                                        handleUpdateMedSubject(
-                                          selectedMedYear,
-                                          block.id,
-                                          sub.id,
-                                          { name: e.target.value }
-                                        )
-                                      }
-                                      className={`w-full bg-transparent text-xs sm:text-sm font-bold focus:outline-none truncate ${
-                                        isDark
-                                          ? 'text-slate-100'
-                                          : 'text-slate-900'
-                                      }`}
-                                    />
-                                  </div>
-
-                                  <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                                    <div className="flex items-center gap-1">
-                                      <input
-                                        type="number"
-                                        min="0.5"
-                                        max="40"
-                                        step="0.5"
-                                        value={sub.cfu}
-                                        onChange={(e) =>
-                                          handleUpdateMedSubject(
-                                            selectedMedYear,
-                                            block.id,
-                                            sub.id,
-                                            {
-                                              cfu: Math.max(
-                                                0.5,
-                                                Number(e.target.value) || 0.5
-                                              ),
-                                            }
-                                          )
-                                        }
-                                        className={`w-14 rounded-lg border px-2 py-1 text-xs font-bold text-center ${inputSurfaceClass}`}
-                                      />
-                                      <span
-                                        className={`text-[11px] font-semibold ${
-                                          isDark
-                                            ? 'text-slate-400'
-                                            : 'text-slate-500'
-                                        }`}
-                                      >
-                                        CFU
-                                      </span>
-                                    </div>
-
-                                    <select
-                                      value={selectVal}
-                                      onChange={(e) => {
-                                        const v = e.target.value;
-                                        if (v === '') {
-                                          handleUpdateMedSubject(
-                                            selectedMedYear,
-                                            block.id,
-                                            sub.id,
-                                            { grade: null, lode: false }
-                                          );
-                                        } else if (v === '30L') {
-                                          handleUpdateMedSubject(
-                                            selectedMedYear,
-                                            block.id,
-                                            sub.id,
-                                            { grade: 30, lode: true }
-                                          );
-                                        } else {
-                                          handleUpdateMedSubject(
-                                            selectedMedYear,
-                                            block.id,
-                                            sub.id,
-                                            { grade: Number(v), lode: false }
-                                          );
-                                        }
-                                      }}
-                                      aria-label={`Voto per ${sub.name}`}
-                                      className={`rounded-lg border px-2 py-1 text-xs font-bold cursor-pointer ${
-                                        selectVal !== ''
-                                          ? isDark
-                                            ? 'bg-indigo-950/80 border-indigo-700 text-indigo-300'
-                                            : 'bg-indigo-50 border-indigo-200 text-indigo-800'
-                                          : inputSurfaceClass
-                                      }`}
-                                    >
-                                      <option value="">Da dare</option>
-                                      <option value="30L">30L</option>
-                                      {[
-                                        30, 29, 28, 27, 26, 25, 24, 23, 22, 21,
-                                        20, 19, 18,
-                                      ].map((g) => (
-                                        <option key={g} value={String(g)}>
-                                          {g}
-                                        </option>
-                                      ))}
-                                    </select>
-
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleDeleteMedSubject(
-                                          selectedMedYear,
-                                          block.id,
-                                          sub.id
-                                        )
-                                      }
-                                      className={`p-1 rounded-lg transition cursor-pointer ${
-                                        isDark
-                                          ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
-                                          : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-                                      }`}
-                                      title="Rimuovi materia"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        <form
-                          onSubmit={(e) =>
-                            handleAddMedSubject(e, selectedMedYear, block.id)
-                          }
-                          className={`pt-2 border-t grid grid-cols-1 sm:grid-cols-12 gap-2 items-center ${
-                            isDark ? 'border-slate-800' : 'border-slate-100'
-                          }`}
-                        >
-                          <div className="sm:col-span-6">
-                            <input
-                              type="text"
-                              placeholder="Nome materia (es. Biochimica)"
-                              value={draft.name}
-                              onChange={(e) =>
-                                setNewSubjectDrafts((prev) => ({
-                                  ...prev,
-                                  [block.id]: {
-                                    ...draft,
-                                    name: e.target.value,
-                                  },
-                                }))
-                              }
-                              required
-                              className={`w-full rounded-xl border px-3 py-1.5 text-xs ${inputMutedSurfaceClass}`}
-                            />
-                          </div>
-                          <div className="grid grid-cols-3 sm:contents gap-2">
-                            <div className="sm:col-span-2">
-                              <input
-                                type="number"
-                                min="0.5"
-                                max="40"
-                                step="0.5"
-                                placeholder="CFU"
-                                value={draft.cfu}
-                                onChange={(e) =>
-                                  setNewSubjectDrafts((prev) => ({
-                                    ...prev,
-                                    [block.id]: {
-                                      ...draft,
-                                      cfu: e.target.value,
-                                    },
-                                  }))
-                                }
-                                required
-                                className={`w-full rounded-xl border px-2.5 py-1.5 text-xs font-semibold text-center ${inputMutedSurfaceClass}`}
-                              />
-                            </div>
-                            <div className="sm:col-span-2">
-                              <select
-                                value={draft.grade}
-                                onChange={(e) =>
-                                  setNewSubjectDrafts((prev) => ({
-                                    ...prev,
-                                    [block.id]: {
-                                      ...draft,
-                                      grade: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className={`w-full rounded-xl border px-2 py-1.5 text-xs font-semibold cursor-pointer ${inputMutedSurfaceClass}`}
-                              >
-                                <option value="">Voto</option>
-                                <option value="30L">30L</option>
-                                {[
-                                  30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19,
-                                  18,
-                                ].map((g) => (
-                                  <option key={g} value={String(g)}>
-                                    {g}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                            <div className="sm:col-span-2">
-                              <button
-                                type="submit"
-                                className="w-full min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>Aggiungi</span>
-                              </button>
-                            </div>
-                          </div>
-                        </form>
-                      </>
-                    )}
-                  </section>
-                );
-              })}
-            </div>
-          )}
-        </main>
-      )}
-
-      {/* --- SCHERMATA 3: TIROCINI CLINICI --- */}
-      {activeTab === 'tirocinio' && (
-        <main className="w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-5">
-          {/* 1. RIEPILOGO GENERALE TIROCINI (4 KPI) */}
-          <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div
-              className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`text-[11px] sm:text-xs font-semibold uppercase tracking-wide ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Giorni Completati
-                </span>
-                <span
-                  className={`text-xs font-bold px-2 py-0.5 rounded-full ${indigoPillClass}`}
-                >
-                  {tirociniStats.pct.toFixed(0)}%
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-1.5">
-                <span
-                  className={`text-xl sm:text-3xl font-extrabold ${
-                    isDark ? 'text-slate-100' : 'text-slate-900'
-                  }`}
-                >
-                  {tirociniStats.doneDays}
-                </span>
-                <span
-                  className={`text-xs sm:text-sm font-medium ${
-                    isDark ? 'text-slate-500' : 'text-slate-400'
-                  }`}
-                >
-                  / {tirociniStats.totalDays} gg
-                </span>
-              </div>
-              <div
-                className={`mt-2.5 w-full h-1.5 rounded-full overflow-hidden ${
-                  isDark ? 'bg-slate-800' : 'bg-slate-100'
-                }`}
-              >
-                <div
-                  className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${tirociniStats.pct}%` }}
-                />
-              </div>
-            </div>
-
-            <div
-              className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`text-[11px] sm:text-xs font-semibold uppercase tracking-wide ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Reparti Svolti
-                </span>
-                <CheckCircle2
-                  className={`w-4 h-4 ${
-                    isDark ? 'text-emerald-400' : 'text-emerald-600'
-                  }`}
-                />
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-1.5">
-                <span
-                  className={`text-xl sm:text-3xl font-extrabold ${
-                    isDark ? 'text-emerald-400' : 'text-emerald-600'
-                  }`}
-                >
-                  {tirociniStats.doneRotations}
-                </span>
-                <span
-                  className={`text-xs sm:text-sm font-medium ${
-                    isDark ? 'text-slate-500' : 'text-slate-400'
-                  }`}
-                >
-                  / {tirociniStats.totalRotations} reparti
-                </span>
-              </div>
-              <p
-                className={`mt-2 text-[11px] sm:text-xs ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                In corso:{' '}
-                <strong
-                  className={isDark ? 'text-slate-200' : 'text-slate-700'}
-                >
-                  {tirociniStats.inProgressRotations}
-                </strong>
-              </p>
-            </div>
-
-            <div
-              className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`text-[11px] sm:text-xs font-semibold uppercase tracking-wide ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Giorni Rimanenti
-                </span>
-                <Calendar
-                  className={`w-4 h-4 ${
-                    isDark ? 'text-amber-400' : 'text-amber-500'
-                  }`}
-                />
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-1.5">
-                <span
-                  className={`text-xl sm:text-3xl font-extrabold ${
-                    tirociniStats.remainingDays === 0
-                      ? isDark
-                        ? 'text-emerald-400'
-                        : 'text-emerald-600'
-                      : isDark
-                      ? 'text-slate-100'
-                      : 'text-slate-900'
-                  }`}
-                >
-                  {tirociniStats.remainingDays}
-                </span>
-                <span
-                  className={`text-xs sm:text-sm font-medium ${
-                    isDark ? 'text-slate-500' : 'text-slate-400'
-                  }`}
-                >
-                  gg
-                </span>
-              </div>
-              <p
-                className={`mt-2 text-[11px] sm:text-xs ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                Da completare sui moduli attivi
-              </p>
-            </div>
-
-            <div
-              className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`text-[11px] sm:text-xs font-semibold uppercase tracking-wide ${
-                    isDark ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  Moduli Tirocinio
-                </span>
-                <Stethoscope
-                  className={`w-4 h-4 ${
-                    isDark ? 'text-indigo-400' : 'text-indigo-600'
-                  }`}
-                />
-              </div>
-              <div className="mt-1.5 flex items-baseline gap-1.5">
-                <span
-                  className={`text-xl sm:text-3xl font-extrabold ${
-                    isDark ? 'text-slate-100' : 'text-slate-900'
-                  }`}
-                >
-                  {tirociniList.filter((t) => t.verbalizzato).length}
-                </span>
-                <span
-                  className={`text-xs sm:text-sm font-medium ${
-                    isDark ? 'text-slate-500' : 'text-slate-400'
-                  }`}
-                >
-                  / {tirociniList.length} verbalizzati
-                </span>
-              </div>
-              <p
-                className={`mt-2 text-[11px] sm:text-xs ${
-                  isDark ? 'text-slate-400' : 'text-slate-500'
-                }`}
-              >
-                Spunta &ldquo;Verbalizzato&rdquo; a modulo concluso
-              </p>
-            </div>
-          </section>
-
-          {/* 2. BARRA AGGIUNTA MODULO TIROCINIO */}
-          <section
-            className={`rounded-2xl border p-3.5 sm:p-4 shadow-sm ${cardSurfaceClass}`}
-          >
-            <form
-              onSubmit={handleAddTirocinioModule}
-              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
-            >
-              <div className="flex-1">
-                <label className="sr-only">Nome modulo tirocinio</label>
-                <input
-                  type="text"
-                  placeholder="Nuovo modulo tirocinio (es. Tirocinio 4, Area Chirurgica...)"
-                  value={newTirocinioModuleName}
-                  onChange={(e) => setNewTirocinioModuleName(e.target.value)}
-                  required
-                  className={`w-full rounded-xl border px-3.5 py-2 text-sm font-medium ${inputMutedSurfaceClass}`}
-                />
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="submit"
-                  className="flex-1 sm:flex-initial min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer shrink-0"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Nuovo Tirocinio</span>
-                </button>
-
-                {tirociniList.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleToggleAllTirocini}
-                    className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0 ${
-                      isDark
-                        ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <ChevronsUpDown className="w-4 h-4" />
-                    <span className="hidden md:inline">
-                      {areAllTirociniExpanded ? 'Chiudi tutti' : 'Apri tutti'}
-                    </span>
-                  </button>
-                )}
-              </div>
-            </form>
-          </section>
-
-          {/* 3. ELENCO MODULI E REPARTI DI TIROCINIO */}
-          {tirociniList.length === 0 ? (
-            <div
-              className={`rounded-2xl border border-dashed p-8 text-center space-y-2 ${
-                isDark
-                  ? 'border-slate-800 bg-slate-900/40 text-slate-400'
-                  : 'border-slate-300 bg-white text-slate-500'
-              }`}
-            >
-              <Stethoscope className="w-8 h-8 mx-auto opacity-50" />
-              <p className="text-sm font-semibold">
-                Nessun modulo di tirocinio presente
-              </p>
-              <p className="text-xs">
-                Aggiungi un modulo qui sopra per registrare reparti, date,
-                durata in giorni e verbalizzazione.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {tirociniList.map((mod) => {
-                const isExpanded =
-                  expandedTirocini[mod.id] !== undefined
-                    ? Boolean(expandedTirocini[mod.id])
-                    : true;
-                const modTotalDays = mod.rotations.reduce(
-                  (acc, r) => acc + (Number(r.durationDays) || 0),
-                  0
-                );
-                const modDoneDays = mod.rotations
-                  .filter((r) => r.status === 'done')
-                  .reduce((acc, r) => acc + (Number(r.durationDays) || 0), 0);
-                const modDoneCount = mod.rotations.filter(
-                  (r) => r.status === 'done'
-                ).length;
-
-                const draft = newRotationDrafts[mod.id] || {
-                  icon: '🏥',
-                  name: '',
-                  durationDays: 5,
-                  startDate: '',
-                  endDate: '',
-                  status: 'not_started',
-                };
-
-                return (
-                  <section
-                    key={mod.id}
-                    className={`rounded-2xl border shadow-sm transition-all ${cardSurfaceClass} ${
-                      isExpanded ? 'p-3.5 sm:p-5 space-y-4' : 'p-3.5 sm:p-4'
-                    }`}
-                  >
-                    <div
-                      className={`flex flex-wrap items-center justify-between gap-2.5 ${
-                        isExpanded
-                          ? `pb-3 border-b ${
-                              isDark ? 'border-slate-800' : 'border-slate-100'
-                            }`
-                          : ''
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                        <button
-                          type="button"
-                          onClick={() => toggleTirocinioExpanded(mod.id)}
-                          className={`p-1.5 rounded-xl border transition cursor-pointer shrink-0 ${
-                            isDark
-                              ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-white'
-                              : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                          }`}
-                        >
-                          {isExpanded ? (
-                            <ChevronDown className="w-4 h-4" />
-                          ) : (
-                            <ChevronRight className="w-4 h-4" />
-                          )}
-                        </button>
-
-                        {editingTirocinioId === mod.id ? (
-                          <div className="flex items-center gap-1.5 flex-1 max-w-sm">
-                            <input
-                              type="text"
-                              value={editingTirocinioTitle}
-                              onChange={(e) =>
-                                setEditingTirocinioTitle(e.target.value)
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter')
-                                  handleRenameTirocinioModule(mod.id);
-                                if (e.key === 'Escape')
-                                  setEditingTirocinioId(null);
-                              }}
-                              className={`text-sm sm:text-base font-bold rounded-lg px-2.5 py-1 flex-1 ${inputSurfaceClass}`}
-                              autoFocus
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleRenameTirocinioModule(mod.id)
-                              }
-                              className="p-1.5 rounded-lg bg-indigo-600 text-white cursor-pointer"
-                            >
-                              <Check className="w-4 h-4" />
-                            </button>
-                          </div>
-                        ) : (
-                          <div
-                            onClick={() => toggleTirocinioExpanded(mod.id)}
-                            className="min-w-0 flex-1 cursor-pointer select-none"
-                          >
-                            <div className="flex items-center gap-2">
-                              <h3
-                                className={`text-base sm:text-lg font-extrabold truncate ${
-                                  isDark ? 'text-slate-100' : 'text-slate-900'
-                                }`}
-                              >
-                                {mod.name}
-                              </h3>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setEditingTirocinioId(mod.id);
-                                  setEditingTirocinioTitle(mod.name);
-                                }}
-                                className={`p-1 rounded-lg transition cursor-pointer shrink-0 ${
-                                  isDark
-                                    ? 'text-slate-500 hover:text-slate-200 hover:bg-slate-800'
-                                    : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
-                                }`}
-                                title="Rinomina modulo"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            <p
-                              className={`text-xs ${
-                                isDark ? 'text-slate-400' : 'text-slate-500'
-                              }`}
-                            >
-                              {modDoneCount}/{mod.rotations.length} reparti
-                              completati • {modDoneDays}/{modTotalDays} giorni
-                              svolti
-                            </p>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <span
-                          className={`px-2.5 py-1 rounded-xl text-xs font-bold border ${
-                            isDark
-                              ? 'bg-slate-800 border-slate-700 text-slate-200'
-                              : 'bg-slate-100 border-slate-200 text-slate-700'
-                          }`}
-                        >
-                          SOMMA {modTotalDays} gg
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleToggleTirocinioVerbalizzato(mod.id)
-                          }
-                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                            mod.verbalizzato
-                              ? isDark
-                                ? 'bg-emerald-950/80 border-emerald-700 text-emerald-300'
-                                : 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                              : isDark
-                              ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                          }`}
-                          title="Segna se il tirocinio è stato verbalizzato sul libretto"
-                        >
-                          {mod.verbalizzato ? (
-                            <CheckSquare className="w-3.5 h-3.5 text-emerald-500" />
-                          ) : (
-                            <Square className="w-3.5 h-3.5 opacity-60" />
-                          )}
-                          <span>Verbalizzato</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteTirocinioModule(mod.id)}
-                          className={`p-1.5 rounded-xl transition cursor-pointer ${
-                            isDark
-                              ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
-                              : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-                          }`}
-                          title="Elimina modulo tirocinio"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {isExpanded && (
-                      <>
-                        {mod.rotations.length === 0 ? (
-                          <div
-                            className={`rounded-xl border border-dashed p-4 text-center text-xs ${
-                              isDark
-                                ? 'border-slate-800 text-slate-400 bg-slate-800/30'
-                                : 'border-slate-200 text-slate-500 bg-slate-50/50'
-                            }`}
-                          >
-                            Nessun reparto inserito in {mod.name}. Aggiungilo
-                            qui sotto.
-                          </div>
-                        ) : (
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[640px]">
-                              <thead>
-                                <tr
-                                  className={`border-b text-[11px] uppercase tracking-wider ${
-                                    isDark
-                                      ? 'border-slate-800 text-slate-400'
-                                      : 'border-slate-200 text-slate-500'
-                                  }`}
-                                >
-                                  <th className="py-2 pr-2 font-bold">
-                                    Reparto
-                                  </th>
-                                  <th className="py-2 px-2 font-bold w-24 text-center">
-                                    Durata (gg)
-                                  </th>
-                                  <th className="py-2 px-2 font-bold w-36">
-                                    Data Inizio
-                                  </th>
-                                  <th className="py-2 px-2 font-bold w-36">
-                                    Data Fine
-                                  </th>
-                                  <th className="py-2 px-2 font-bold w-40">
-                                    Stato
-                                  </th>
-                                  <th className="py-2 pl-2 font-bold w-10 text-right">
-                                    Azioni
-                                  </th>
-                                </tr>
-                              </thead>
-                              <tbody
-                                className={`divide-y ${
-                                  isDark
-                                    ? 'divide-slate-800/80'
-                                    : 'divide-slate-100'
-                                }`}
-                              >
-                                {mod.rotations.map((rot) => {
-                                  const statusSelectStyle =
-                                    rot.status === 'done'
-                                      ? isDark
-                                        ? 'bg-emerald-950/80 border-emerald-700/80 text-emerald-300'
-                                        : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                                      : rot.status === 'in_progress'
-                                      ? isDark
-                                        ? 'bg-amber-950/80 border-amber-700/80 text-amber-300'
-                                        : 'bg-amber-50 border-amber-200 text-amber-800'
-                                      : isDark
-                                      ? 'bg-slate-800 border-slate-700 text-slate-300'
-                                      : 'bg-slate-100 border-slate-200 text-slate-600';
-
-                                  return (
-                                    <tr
-                                      key={rot.id}
-                                      className={`transition ${
-                                        isDark
-                                          ? 'hover:bg-slate-800/45'
-                                          : 'hover:bg-slate-50/80'
-                                      }`}
-                                    >
-                                      <td className="py-2 pr-2">
-                                        <div className="flex items-center gap-1.5">
-                                          <select
-                                            value={rot.icon}
-                                            onChange={(e) =>
-                                              handleUpdateRotation(
-                                                mod.id,
-                                                rot.id,
-                                                { icon: e.target.value }
-                                              )
-                                            }
-                                            aria-label="Icona reparto"
-                                            className={`rounded-lg border px-1.5 py-1 text-sm cursor-pointer ${inputSurfaceClass}`}
-                                          >
-                                            {TIROCINIO_ICONS.map((ic) => (
-                                              <option key={ic} value={ic}>
-                                                {ic}
-                                              </option>
-                                            ))}
-                                          </select>
-                                          <input
-                                            type="text"
-                                            value={rot.name}
-                                            onChange={(e) =>
-                                              handleUpdateRotation(
-                                                mod.id,
-                                                rot.id,
-                                                { name: e.target.value }
-                                              )
-                                            }
-                                            className={`w-full min-w-[120px] rounded-lg border border-transparent hover:border-slate-300 dark:hover:border-slate-700 focus:border-indigo-500 bg-transparent px-2 py-1 font-bold focus:outline-none ${
-                                              isDark
-                                                ? 'text-slate-100'
-                                                : 'text-slate-900'
-                                            }`}
-                                          />
-                                        </div>
-                                      </td>
-
-                                      <td className="py-2 px-2 text-center">
-                                        <input
-                                          type="number"
-                                          min="1"
-                                          max="120"
-                                          value={rot.durationDays}
-                                          onChange={(e) =>
-                                            handleUpdateRotation(
-                                              mod.id,
-                                              rot.id,
-                                              {
-                                                durationDays: Math.max(
-                                                  1,
-                                                  Number(e.target.value) || 1
-                                                ),
-                                              }
-                                            )
-                                          }
-                                          className={`w-16 rounded-lg border px-2 py-1 text-xs font-bold text-center ${inputSurfaceClass}`}
-                                        />
-                                      </td>
-
-                                      <td className="py-2 px-2">
-                                        <input
-                                          type="date"
-                                          value={rot.startDate}
-                                          onChange={(e) =>
-                                            handleUpdateRotation(
-                                              mod.id,
-                                              rot.id,
-                                              { startDate: e.target.value }
-                                            )
-                                          }
-                                          className={`w-full rounded-lg border px-2 py-1 text-xs ${inputSurfaceClass}`}
-                                        />
-                                      </td>
-
-                                      <td className="py-2 px-2">
-                                        <input
-                                          type="date"
-                                          value={rot.endDate}
-                                          onChange={(e) =>
-                                            handleUpdateRotation(
-                                              mod.id,
-                                              rot.id,
-                                              { endDate: e.target.value }
-                                            )
-                                          }
-                                          className={`w-full rounded-lg border px-2 py-1 text-xs ${inputSurfaceClass}`}
-                                        />
-                                      </td>
-
-                                      <td className="py-2 px-2">
-                                        <select
-                                          value={rot.status}
-                                          onChange={(e) =>
-                                            handleUpdateRotation(
-                                              mod.id,
-                                              rot.id,
-                                              { status: e.target.value }
-                                            )
-                                          }
-                                          aria-label={`Stato reparto ${rot.name}`}
-                                          className={`w-full rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${statusSelectStyle}`}
-                                        >
-                                          <option value="not_started">
-                                            Non iniziato
-                                          </option>
-                                          <option value="in_progress">
-                                            In corso
-                                          </option>
-                                          <option value="done">Fatto</option>
-                                        </select>
-                                      </td>
-
-                                      <td className="py-2 pl-2 text-right">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleDeleteRotation(mod.id, rot.id)
-                                          }
-                                          className={`p-1.5 rounded-lg transition cursor-pointer ${
-                                            isDark
-                                              ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
-                                              : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-                                          }`}
-                                          title="Elimina reparto"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-
-                        <form
-                          onSubmit={(e) => handleAddRotation(e, mod.id)}
-                          className={`pt-3 border-t grid grid-cols-1 sm:grid-cols-12 gap-2 items-end ${
-                            isDark ? 'border-slate-800' : 'border-slate-100'
-                          }`}
-                        >
-                          <div className="sm:col-span-4 flex items-center gap-1.5">
-                            <select
-                              value={draft.icon}
-                              onChange={(e) =>
-                                setNewRotationDrafts((prev) => ({
-                                  ...prev,
-                                  [mod.id]: { ...draft, icon: e.target.value },
-                                }))
-                              }
-                              aria-label="Scegli icona nuovo reparto"
-                              className={`rounded-xl border px-2 py-1.5 text-sm cursor-pointer shrink-0 ${inputMutedSurfaceClass}`}
-                            >
-                              {TIROCINIO_ICONS.map((ic) => (
-                                <option key={ic} value={ic}>
-                                  {ic}
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              type="text"
-                              placeholder="Reparto (es. Nefrologia)"
-                              value={draft.name}
-                              onChange={(e) =>
-                                setNewRotationDrafts((prev) => ({
-                                  ...prev,
-                                  [mod.id]: { ...draft, name: e.target.value },
-                                }))
-                              }
-                              required
-                              className={`w-full rounded-xl border px-3 py-1.5 text-xs ${inputMutedSurfaceClass}`}
-                            />
-                          </div>
-
-                          <div className="grid grid-cols-2 sm:contents gap-2">
-                            <div className="sm:col-span-1">
-                              <label
-                                className={`block text-[10px] font-semibold mb-0.5 sm:hidden ${
-                                  isDark ? 'text-slate-400' : 'text-slate-500'
-                                }`}
-                              >
-                                Giorni
-                              </label>
-                              <input
-                                type="number"
-                                min="1"
-                                max="120"
-                                placeholder="gg"
-                                title="Durata in giorni"
-                                value={draft.durationDays}
-                                onChange={(e) =>
-                                  setNewRotationDrafts((prev) => ({
-                                    ...prev,
-                                    [mod.id]: {
-                                      ...draft,
-                                      durationDays: e.target.value,
-                                    },
-                                  }))
-                                }
-                                required
-                                className={`w-full rounded-xl border px-2 py-1.5 text-xs font-bold text-center ${inputMutedSurfaceClass}`}
-                              />
-                            </div>
-
-                            <div className="sm:col-span-2">
-                              <label
-                                className={`block text-[10px] font-semibold mb-0.5 sm:hidden ${
-                                  isDark ? 'text-slate-400' : 'text-slate-500'
-                                }`}
-                              >
-                                St. Iniziale
-                              </label>
-                              <select
-                                value={draft.status}
-                                onChange={(e) =>
-                                  setNewRotationDrafts((prev) => ({
-                                    ...prev,
-                                    [mod.id]: {
-                                      ...draft,
-                                      status: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className={`w-full rounded-xl border px-2 py-1.5 text-xs font-semibold cursor-pointer ${inputMutedSurfaceClass}`}
-                              >
-                                <option value="not_started">
-                                  Non iniziato
-                                </option>
-                                <option value="in_progress">In corso</option>
-                                <option value="done">Fatto</option>
-                              </select>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 sm:contents gap-2">
-                            <div className="sm:col-span-2">
-                              <label
-                                className={`block text-[10px] font-semibold mb-0.5 sm:hidden ${
-                                  isDark ? 'text-slate-400' : 'text-slate-500'
-                                }`}
-                              >
-                                Inizio
-                              </label>
-                              <input
-                                type="date"
-                                value={draft.startDate}
-                                onChange={(e) =>
-                                  setNewRotationDrafts((prev) => ({
-                                    ...prev,
-                                    [mod.id]: {
-                                      ...draft,
-                                      startDate: e.target.value,
-                                    },
-                                  }))
-                                }
-                                title="Data inizio"
-                                className={`w-full rounded-xl border px-2 py-1.5 text-xs ${inputMutedSurfaceClass}`}
-                              />
-                            </div>
-
-                            <div className="sm:col-span-2">
-                              <label
-                                className={`block text-[10px] font-semibold mb-0.5 sm:hidden ${
-                                  isDark ? 'text-slate-400' : 'text-slate-500'
-                                }`}
-                              >
-                                Fine
-                              </label>
-                              <input
-                                type="date"
-                                value={draft.endDate}
-                                onChange={(e) =>
-                                  setNewRotationDrafts((prev) => ({
-                                    ...prev,
-                                    [mod.id]: {
-                                      ...draft,
-                                      endDate: e.target.value,
-                                    },
-                                  }))
-                                }
-                                title="Data fine"
-                                className={`w-full rounded-xl border px-2 py-1.5 text-xs ${inputMutedSurfaceClass}`}
-                              />
-                            </div>
-                          </div>
-
-                          <div className="sm:col-span-1">
-                            <button
-                              type="submit"
-                              className="w-full min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer"
-                              title="Aggiungi reparto"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span className="sm:hidden">Aggiungi Reparto</span>
-                            </button>
-                          </div>
-                        </form>
-                      </>
-                    )}
-                  </section>
-                );
-              })}
-            </div>
-          )}
-        </main>
-      )}
-
-      {/* --- MODALE CLOUD SYNC MULTI-DISPOSITIVO --- */}
+      {/* Modale Cloud Sync & Backup */}
       {showCloudModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
           onClick={() => setShowCloudModal(false)}
         >
           <div
+            className={`w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border shadow-2xl p-5 sm:p-6 space-y-5 ${
+              isDark
+                ? 'bg-slate-900 border-slate-800 text-slate-100'
+                : 'bg-white border-slate-200 text-slate-900'
+            }`}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-lg rounded-2xl border p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto ${cardSurfaceClass}`}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -8906,19 +6661,15 @@ export default function App() {
                   <Cloud className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3
-                    className={`text-base sm:text-lg font-bold ${
-                      isDark ? 'text-slate-100' : 'text-slate-900'
-                    }`}
-                  >
-                    Sincronizzazione Cloud
-                  </h3>
+                  <h2 className="text-base sm:text-lg font-bold">
+                    Sincronizzazione Cloud &amp; Backup
+                  </h2>
                   <p
                     className={`text-xs ${
                       isDark ? 'text-slate-400' : 'text-slate-500'
                     }`}
                   >
-                    Collega MacBook, iPad e iPhone con lo stesso account
+                    Accedi da qualsiasi dispositivo con email e password
                   </p>
                 </div>
               </div>
@@ -8931,50 +6682,52 @@ export default function App() {
                     : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
                 }`}
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
             {cloudConflictPayload && (
               <div
-                className={`rounded-xl border p-3.5 space-y-2.5 ${
+                className={`rounded-xl border p-3.5 space-y-2.5 text-xs ${
                   isDark
-                    ? 'bg-amber-950/60 border-amber-800 text-amber-100'
+                    ? 'bg-amber-950/40 border-amber-800/80 text-amber-100'
                     : 'bg-amber-50 border-amber-200 text-amber-950'
                 }`}
               >
-                <p className="text-xs font-semibold">
-                  Abbiamo trovato dati già salvati sul tuo account Cloud (
-                  {cloudConflictPayload.state?.exams?.length || 1} esami). Cosa
-                  preferisci fare?
+                <p className="font-bold">
+                  Trovati dati salvati nel tuo account cloud!
                 </p>
-                <div className="flex flex-wrap gap-2">
+                <p className={isDark ? 'text-amber-200/90' : 'text-amber-900'}>
+                  Vuoi scaricare i dati già presenti sul cloud oppure sostituirli
+                  con quelli che hai attualmente su questo dispositivo?
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => {
                       applyRemotePayload(cloudConflictPayload);
-                      setCloudConflictPayload(null);
                       cloudSyncReadyRef.current = true;
+                      setCloudConflictPayload(null);
                       setLastSyncedAt(getCurrentTimeStr());
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
                   >
-                    Scarica dal Cloud (consigliato)
+                    Usa dati dal Cloud
                   </button>
                   <button
                     type="button"
                     onClick={async () => {
-                      setCloudConflictPayload(null);
                       cloudSyncReadyRef.current = true;
+                      setCloudConflictPayload(null);
                       await pushToCloud();
                     }}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg border font-semibold cursor-pointer ${
                       isDark
-                        ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
-                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                        ? 'bg-slate-800 border-slate-700 text-slate-100 hover:bg-slate-700'
+                        : 'bg-white border-amber-300 text-amber-950 hover:bg-amber-100'
                     }`}
                   >
-                    Sovrascrivi Cloud con questo dispositivo
+                    Mantieni locali e carica sul Cloud
                   </button>
                 </div>
               </div>
@@ -8982,9 +6735,8 @@ export default function App() {
 
             {cloudMessage && (
               <div
-                className={`rounded-xl border px-3 py-2.5 text-xs font-medium ${
-                  cloudMessage.includes('successo') ||
-                  cloudMessage.includes('creato')
+                className={`rounded-xl px-3.5 py-2.5 text-xs font-medium border ${
+                  cloudMessage.includes('successo')
                     ? isDark
                       ? 'bg-emerald-950/60 border-emerald-800 text-emerald-200'
                       : 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -8997,18 +6749,13 @@ export default function App() {
               </div>
             )}
 
-            {cloudSession?.access_token ? (
-              <div className="space-y-3">
-                <div
-                  className={`rounded-xl border p-3.5 space-y-1.5 ${subPanelClass}`}
-                >
+            {cloudSession ? (
+              <div className="space-y-4">
+                <div className={`rounded-xl border p-4 space-y-2 ${subPanelClass}`}>
                   <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-xs font-semibold ${
-                        isDark ? 'text-emerald-400' : 'text-emerald-700'
-                      }`}
-                    >
-                      ● Connesso e sincronizzato automaticamente
+                    <span className="text-xs font-semibold text-emerald-500 inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Account connesso
                     </span>
                     {lastSyncedAt && (
                       <span
@@ -9016,28 +6763,41 @@ export default function App() {
                           isDark ? 'text-slate-400' : 'text-slate-500'
                         }`}
                       >
-                        Aggiornato alle {lastSyncedAt}
+                        Ultima sync: {lastSyncedAt}
                       </span>
                     )}
                   </div>
+                  <p className="text-sm font-bold break-all">
+                    {cloudSession.user?.email}
+                  </p>
                   <p
-                    className={`text-sm font-bold ${
-                      isDark ? 'text-slate-100' : 'text-slate-900'
+                    className={`text-[11px] ${
+                      isDark ? 'text-slate-400' : 'text-slate-500'
                     }`}
                   >
-                    {cloudSession.user?.email}
+                    Ogni modifica (esami, libretto, tirocini, timer e sezioni
+                    aperte) viene salvata automaticamente sul tuo account.
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => pushToCloud()}
+                    disabled={cloudStatus === 'syncing'}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-60"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    Carica ora
+                  </button>
                   <button
                     type="button"
                     onClick={() => pullFromCloud(cloudSession, false)}
                     disabled={cloudStatus === 'syncing'}
-                    className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                    className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer disabled:opacity-60 ${
                       isDark
                         ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                     }`}
                   >
                     <RefreshCw
@@ -9045,79 +6805,66 @@ export default function App() {
                         cloudStatus === 'syncing' ? 'animate-spin' : ''
                       }`}
                     />
-                    Aggiorna ora
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      cloudSyncReadyRef.current = true;
-                      pushToCloud();
-                    }}
-                    disabled={cloudStatus === 'syncing'}
-                    className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
-                  >
-                    <Cloud className="w-3.5 h-3.5" />
-                    Forza salvataggio
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleCloudLogout}
-                    className={`ml-auto px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
-                      isDark
-                        ? 'border-rose-800/80 text-rose-400 hover:bg-rose-950/60'
-                        : 'border-rose-200 text-rose-600 hover:bg-rose-50'
-                    }`}
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    Disconnetti
+                    Scarica dal Cloud
                   </button>
                 </div>
-              </div>
-            ) : (
-              <form onSubmit={handleCloudAuthSubmit} className="space-y-3">
-                <div
-                  className={`inline-flex rounded-xl p-1 ${
-                    isDark ? 'bg-slate-800' : 'bg-slate-100'
+
+                <button
+                  type="button"
+                  onClick={handleCloudLogout}
+                  className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                    isDark
+                      ? 'border-rose-900/70 text-rose-400 hover:bg-rose-950/60'
+                      : 'border-rose-200 text-rose-600 hover:bg-rose-50'
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode('login')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      authMode === 'login'
-                        ? isDark
-                          ? 'bg-slate-900 text-indigo-400 shadow-sm'
-                          : 'bg-white text-indigo-600 shadow-sm'
-                        : isDark
-                        ? 'text-slate-400 hover:text-slate-200'
-                        : 'text-slate-600 hover:text-slate-900'
+                  <LogOut className="w-3.5 h-3.5" />
+                  Disconnetti account
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <form onSubmit={handleCloudAuthSubmit} className="space-y-3">
+                  <div
+                    className={`inline-flex w-full rounded-xl p-1 ${
+                      isDark ? 'bg-slate-800' : 'bg-slate-100'
                     }`}
                   >
-                    Accedi
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode('signup')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      authMode === 'signup'
-                        ? isDark
-                          ? 'bg-slate-900 text-indigo-400 shadow-sm'
-                          : 'bg-white text-indigo-600 shadow-sm'
-                        : isDark
-                        ? 'text-slate-400 hover:text-slate-200'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Crea Account
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => setAuthMode('login')}
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        authMode === 'login'
+                          ? isDark
+                            ? 'bg-slate-900 text-indigo-400 shadow-sm'
+                            : 'bg-white text-indigo-600 shadow-sm'
+                          : isDark
+                          ? 'text-slate-400'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      Accedi
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuthMode('signup')}
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        authMode === 'signup'
+                          ? isDark
+                            ? 'bg-slate-900 text-indigo-400 shadow-sm'
+                            : 'bg-white text-indigo-600 shadow-sm'
+                          : isDark
+                          ? 'text-slate-400'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      Crea Account
+                    </button>
+                  </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label
-                      className={`block text-xs font-semibold mb-1 ${
+                      className={`block text-[11px] font-semibold mb-1 ${
                         isDark ? 'text-slate-300' : 'text-slate-600'
                       }`}
                     >
@@ -9125,16 +6872,16 @@ export default function App() {
                     </label>
                     <input
                       type="email"
-                      placeholder="tu@email.it"
                       value={authEmail}
                       onChange={(e) => setAuthEmail(e.target.value)}
+                      placeholder="nome@esempio.it"
                       required
-                      className={`w-full rounded-xl border px-3 py-2 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                      className={`w-full rounded-xl border px-3 py-2 text-sm ${inputMutedSurfaceClass}`}
                     />
                   </div>
                   <div>
                     <label
-                      className={`block text-xs font-semibold mb-1 ${
+                      className={`block text-[11px] font-semibold mb-1 ${
                         isDark ? 'text-slate-300' : 'text-slate-600'
                       }`}
                     >
@@ -9142,123 +6889,121 @@ export default function App() {
                     </label>
                     <input
                       type="password"
-                      placeholder="Minimo 6 caratteri"
                       value={authPassword}
                       onChange={(e) => setAuthPassword(e.target.value)}
+                      placeholder="Minimo 6 caratteri"
                       required
-                      className={`w-full rounded-xl border px-3 py-2 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                      minLength={6}
+                      className={`w-full rounded-xl border px-3 py-2 text-sm ${inputMutedSurfaceClass}`}
                     />
                   </div>
-                </div>
 
-                <div className="pt-0.5">
+                  <button
+                    type="submit"
+                    disabled={authLoading}
+                    className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition cursor-pointer disabled:opacity-60"
+                  >
+                    {authLoading
+                      ? 'Connessione...'
+                      : authMode === 'login'
+                      ? 'Accedi e Sincronizza'
+                      : 'Registrati e Attiva Cloud'}
+                  </button>
+                </form>
+
+                <div className="pt-1">
                   <button
                     type="button"
                     onClick={() => setShowAdvancedServerConfig((v) => !v)}
-                    className={`text-[11px] font-semibold cursor-pointer ${
+                    className={`text-[11px] font-medium underline cursor-pointer ${
                       isDark
                         ? 'text-slate-400 hover:text-slate-200'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
                     {showAdvancedServerConfig
-                      ? '▾ Nascondi configurazione server Supabase'
-                      : '▸ Configurazione server Supabase (già preimpostata)'}
+                      ? 'Nascondi configurazione server Supabase'
+                      : 'Configurazione server Supabase (avanzata)'}
                   </button>
+
+                  {showAdvancedServerConfig && (
+                    <div
+                      className={`mt-2.5 rounded-xl border p-3.5 space-y-2.5 ${subPanelClass}`}
+                    >
+                      <div>
+                        <label
+                          className={`block text-[11px] font-semibold mb-1 ${
+                            isDark ? 'text-slate-300' : 'text-slate-600'
+                          }`}
+                        >
+                          Supabase Project URL
+                        </label>
+                        <input
+                          type="url"
+                          value={cloudUrl}
+                          onChange={(e) => setCloudUrl(e.target.value)}
+                          placeholder="https://xxxxx.supabase.co"
+                          className={`w-full rounded-xl border px-3 py-1.5 text-xs ${inputSurfaceClass}`}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          className={`block text-[11px] font-semibold mb-1 ${
+                            isDark ? 'text-slate-300' : 'text-slate-600'
+                          }`}
+                        >
+                          Supabase Anon / Publishable Key
+                        </label>
+                        <input
+                          type="text"
+                          value={cloudAnonKey}
+                          onChange={(e) => setCloudAnonKey(e.target.value)}
+                          placeholder="sb_publishable_..."
+                          className={`w-full rounded-xl border px-3 py-1.5 text-xs ${inputSurfaceClass}`}
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
-
-                {showAdvancedServerConfig && (
-                  <div
-                    className={`rounded-xl border p-3 space-y-2.5 ${subPanelClass}`}
-                  >
-                    <div>
-                      <label
-                        className={`block text-[11px] font-semibold mb-1 ${
-                          isDark ? 'text-slate-300' : 'text-slate-600'
-                        }`}
-                      >
-                        Supabase Project URL
-                      </label>
-                      <input
-                        type="url"
-                        placeholder="https://xyzcompany.supabase.co"
-                        value={cloudUrl}
-                        onChange={(e) => setCloudUrl(e.target.value)}
-                        required
-                        className={`w-full rounded-xl border px-3 py-1.5 text-xs ${inputSurfaceClass}`}
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        className={`block text-[11px] font-semibold mb-1 ${
-                          isDark ? 'text-slate-300' : 'text-slate-600'
-                        }`}
-                      >
-                        Supabase Anon Public Key
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
-                        value={cloudAnonKey}
-                        onChange={(e) => setCloudAnonKey(e.target.value)}
-                        required
-                        className={`w-full rounded-xl border px-3 py-1.5 text-xs font-mono ${inputSurfaceClass}`}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer"
-                >
-                  {authLoading
-                    ? 'Connessione in corso...'
-                    : authMode === 'signup'
-                    ? 'Registrati e sincronizza'
-                    : 'Accedi e sincronizza'}
-                </button>
-              </form>
+              </div>
             )}
 
             <div
-              className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 ${
-                isDark ? 'border-slate-800' : 'border-slate-100'
+              className={`pt-4 border-t space-y-2.5 ${
+                isDark ? 'border-slate-800' : 'border-slate-200'
               }`}
             >
               <span
-                className={`text-xs font-medium ${
+                className={`text-[11px] font-bold uppercase tracking-wider block ${
                   isDark ? 'text-slate-400' : 'text-slate-500'
                 }`}
               >
-                Backup manuale file JSON:
+                Backup Locale (JSON)
               </span>
-              <div className="flex items-center gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={handleExportBackupFile}
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
                     isDark
                       ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                   }`}
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Esporta
+                  Esporta backup
                 </button>
                 <button
                   type="button"
                   onClick={() => importFileInputRef.current?.click()}
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
                     isDark
                       ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                   }`}
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  Importa
+                  Importa backup
                 </button>
                 <input
                   ref={importFileInputRef}
@@ -9271,6 +7016,1971 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Header */}
+      <header
+        className={`sticky top-0 z-30 border-b shadow-sm transition-colors duration-200 pt-[env(safe-area-inset-top)] ${
+          isDark
+            ? 'bg-slate-900/95 border-slate-800 backdrop-blur'
+            : 'bg-white/95 border-slate-200 backdrop-blur'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-2.5 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <h1
+                    className={`text-sm sm:text-base font-bold tracking-tight whitespace-nowrap ${
+                      isDark ? 'text-slate-100' : 'text-slate-900'
+                    }`}
+                  >
+                    StudyBurn
+                  </h1>
+
+                  {activeTab === 'tracker' && (
+                    <>
+                      <span
+                        className={`text-xs hidden sm:inline ${
+                          isDark ? 'text-slate-700' : 'text-slate-300'
+                        }`}
+                      >
+                        /
+                      </span>
+
+                      {isRenamingHeader ? (
+                        <input
+                          ref={headerRenameInputRef}
+                          type="text"
+                          value={activeExam.name}
+                          onChange={(e) =>
+                            updateActiveExam({ name: e.target.value })
+                          }
+                          onBlur={() => setIsRenamingHeader(false)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === 'Escape') {
+                              setIsRenamingHeader(false);
+                            }
+                          }}
+                          className={`text-sm font-semibold px-2.5 py-0.5 rounded-lg border-2 border-indigo-500 focus:outline-none w-36 sm:w-56 ${
+                            isDark
+                              ? 'text-indigo-200 bg-indigo-950/60'
+                              : 'text-indigo-900 bg-indigo-50'
+                          }`}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setIsRenamingHeader(true)}
+                          className={`inline-flex items-center gap-1 text-xs sm:text-sm font-semibold px-2 py-0.5 rounded-lg transition cursor-pointer max-w-[160px] sm:max-w-[260px] ${
+                            isDark
+                              ? 'text-indigo-300 bg-indigo-950/70 hover:bg-indigo-900/70'
+                              : 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100'
+                          }`}
+                          title="Clicca per rinominare questo esame"
+                        >
+                          <span className="truncate">
+                            {activeExam.name || 'Senza nome'}
+                          </span>
+                          <Edit3 className="w-3 h-3 opacity-70 shrink-0" />
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {activeTab === 'libretto' && (
+                    <>
+                      <span
+                        className={`text-xs hidden sm:inline ${
+                          isDark ? 'text-slate-700' : 'text-slate-300'
+                        }`}
+                      >
+                        /
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-xs sm:text-sm font-semibold px-2 py-0.5 rounded-lg ${
+                          isDark
+                            ? 'text-indigo-300 bg-indigo-950/70'
+                            : 'text-indigo-700 bg-indigo-50'
+                        }`}
+                      >
+                        Libretto Medicina
+                      </span>
+                    </>
+                  )}
+
+                  {activeTab === 'tirocinio' && (
+                    <>
+                      <span
+                        className={`text-xs hidden sm:inline ${
+                          isDark ? 'text-slate-700' : 'text-slate-300'
+                        }`}
+                      >
+                        /
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-xs sm:text-sm font-semibold px-2 py-0.5 rounded-lg ${
+                          isDark
+                            ? 'text-indigo-300 bg-indigo-950/70'
+                            : 'text-indigo-700 bg-indigo-50'
+                        }`}
+                      >
+                        Tirocini
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {activeTab === 'tracker' && pomoRunning && (
+                <button
+                  type="button"
+                  onClick={enterZenFullscreen}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold tabular-nums border cursor-pointer transition ${
+                    pomoPhase === 'study'
+                      ? isDark
+                        ? 'bg-indigo-950/75 text-indigo-300 border-indigo-800/70'
+                        : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                      : isDark
+                      ? 'bg-emerald-950/75 text-emerald-300 border-emerald-800/70'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}
+                  title="Apri timer in modalità Zen"
+                >
+                  <Clock className="w-3.5 h-3.5 animate-pulse" />
+                  <span>
+                    {pomoMinutesDisplay}:{pomoSecondsDisplay}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowCloudModal(true)}
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  cloudSession
+                    ? cloudStatus === 'error'
+                      ? isDark
+                        ? 'bg-rose-950/60 border-rose-800 text-rose-300'
+                        : 'bg-rose-50 border-rose-200 text-rose-700'
+                      : isDark
+                      ? 'bg-emerald-950/50 border-emerald-800/80 text-emerald-300 hover:bg-emerald-900/60'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                    : isDark
+                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                }`}
+                title="Sincronizzazione Cloud e Backup"
+              >
+                {cloudStatus === 'syncing' ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : cloudSession ? (
+                  <Cloud className="w-3.5 h-3.5" />
+                ) : (
+                  <CloudOff className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {cloudSession ? 'Cloud' : 'Sync'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsDark((v) => !v)}
+                className={`p-2 rounded-xl border transition cursor-pointer ${
+                  isDark
+                    ? 'bg-slate-800 border-slate-700 text-amber-300 hover:bg-slate-700'
+                    : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+                title={isDark ? 'Passa a tema chiaro' : 'Passa a tema scuro'}
+                aria-label={
+                  isDark ? 'Passa a tema chiaro' : 'Passa a tema scuro'
+                }
+              >
+                {isDark ? (
+                  <Sun className="w-4 h-4" />
+                ) : (
+                  <Moon className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Switch Pagine: Tracker | Libretto | Tirocini */}
+            <div
+              className={`grid grid-cols-3 sm:inline-flex rounded-xl p-1 border w-full sm:w-auto ${
+                isDark
+                  ? 'bg-slate-800 border-slate-700/80'
+                  : 'bg-slate-100 border-slate-200/80'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => handleSwitchTab('tracker')}
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  activeTab === 'tracker'
+                    ? isDark
+                      ? 'bg-slate-900 text-indigo-400 shadow-sm'
+                      : 'bg-white text-indigo-600 shadow-sm'
+                    : isDark
+                    ? 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Tracker</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchTab('libretto')}
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  activeTab === 'libretto'
+                    ? isDark
+                      ? 'bg-slate-900 text-indigo-400 shadow-sm'
+                      : 'bg-white text-indigo-600 shadow-sm'
+                    : isDark
+                    ? 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Libretto</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchTab('tirocinio')}
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  activeTab === 'tirocinio'
+                    ? isDark
+                      ? 'bg-slate-900 text-indigo-400 shadow-sm'
+                      : 'bg-white text-indigo-600 shadow-sm'
+                    : isDark
+                    ? 'text-slate-400 hover:text-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Stethoscope className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Tirocini</span>
+              </button>
+            </div>
+
+            {activeTab === 'tracker' && (
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto justify-end">
+                <select
+                  value={activeExam.id}
+                  onChange={(e) => {
+                    setState((prev) => ({
+                      ...prev,
+                      activeExamId: e.target.value,
+                    }));
+                    setEditingLogDate(null);
+                    setIsRenamingHeader(false);
+                  }}
+                  className={`flex-1 sm:flex-none min-w-[130px] max-w-[200px] text-xs sm:text-sm font-medium rounded-xl border pl-2.5 pr-7 py-1.5 transition cursor-pointer ${
+                    isDark
+                      ? 'bg-slate-800 border-slate-700 text-slate-200 hover:border-slate-600'
+                      : 'bg-slate-50 border-slate-300 text-slate-800 hover:border-slate-400'
+                  }`}
+                >
+                  {state.exams.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.name || 'Esame senza nome'}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={handleToggleAllTrackerSections}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                    isDark
+                      ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                  title={
+                    areAllSectionsCollapsed
+                      ? 'Espandi tutte le sezioni'
+                      : 'Comprimi tutte le sezioni'
+                  }
+                >
+                  <ChevronsUpDown className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">
+                    {areAllSectionsCollapsed ? 'Espandi' : 'Comprimi'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsReorderMode((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                    isReorderMode
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                      : isDark
+                      ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                  title="Attiva o disattiva modalità riordino sezioni"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">
+                    {isReorderMode ? 'Fine' : 'Layout'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={undoStack.length === 0}
+                  className={`p-1.5 rounded-xl border transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    isDark
+                      ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                  title="Annulla ultima modifica"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDuplicateExam}
+                  className={`p-1.5 rounded-xl border transition cursor-pointer ${
+                    isDark
+                      ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                  title="Duplica esame corrente"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCreateExam}
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Nuovo</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* =====================================================================
+          PAGINA 1: TRACKER STUDIO
+         ===================================================================== */}
+      {activeTab === 'tracker' && (
+        <main className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-5 space-y-4">
+          {isReorderMode && (
+            <div
+              className={`rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm shadow-sm ${
+                isDark
+                  ? 'bg-indigo-950/60 border-indigo-800/80 text-indigo-100'
+                  : 'bg-indigo-50 border-indigo-200 text-indigo-950'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <LayoutGrid
+                  className={`w-4 h-4 shrink-0 ${
+                    isDark ? 'text-indigo-400' : 'text-indigo-600'
+                  }`}
+                />
+                <span>
+                  <strong>Modalità Layout:</strong> usa le frecce (Su / Giù /
+                  Colonna) o trascina le maniglie.
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {isCustomLayout && (
+                  <button
+                    type="button"
+                    onClick={handleResetLayout}
+                    className={`px-3 py-1 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                      isDark
+                        ? 'bg-slate-900 border-indigo-700 text-indigo-300 hover:bg-indigo-950'
+                        : 'bg-white border-indigo-300 text-indigo-700 hover:bg-indigo-100'
+                    }`}
+                  >
+                    Ripristina Predefinito
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsReorderMode(false)}
+                  className="px-3 py-1 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition cursor-pointer"
+                >
+                  Fatto
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Banner Semaforo + KPI integrati e compatti */}
+          <div
+            className={`rounded-2xl border p-3 sm:p-4 shadow-sm space-y-3 transition-all ${statusStyles.wrapper}`}
+          >
+            <div className="flex items-start sm:items-center gap-3">
+              <div
+                className={`p-2 rounded-xl shrink-0 shadow-sm ${statusStyles.iconBg}`}
+              >
+                <StatusIcon className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                  <span
+                    className={`text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full border ${statusStyles.badge}`}
+                  >
+                    {statusStyles.statusTitle}
+                  </span>
+                  <span className="text-[11px] font-medium opacity-75">
+                    · Fine studio: {formatShortDate(analytics.studyDeadline)}
+                    {analytics.safeReviewDays > 0
+                      ? ` (+${analytics.safeReviewDays}g ripasso)`
+                      : ''}
+                  </span>
+                </div>
+                <h2
+                  className={`text-sm sm:text-base font-bold leading-snug ${statusStyles.headlineColor}`}
+                >
+                  {statusStyles.statusHeadline}
+                </h2>
+                <p
+                  className={`text-xs mt-0.5 leading-relaxed ${statusStyles.detailColor}`}
+                >
+                  {statusStyles.statusDetail}
+                </p>
+              </div>
+            </div>
+
+            {/* 4 KPI compatti fusi dentro al banner */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-0.5">
+              {/* Progresso */}
+              <div
+                className={`rounded-xl px-3 py-2 border flex flex-col justify-between ${
+                  isDark
+                    ? 'bg-slate-950/45 border-white/10'
+                    : 'bg-white/80 border-slate-900/10'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold opacity-75">
+                  <span>Progresso</span>
+                  <span
+                    className={isDark ? 'text-indigo-300' : 'text-indigo-700'}
+                  >
+                    {analytics.completionPct.toFixed(1)}%
+                  </span>
+                </div>
+                <div className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
+                  {analytics.completedPages}{' '}
+                  <span className="text-xs font-medium opacity-60">
+                    / {analytics.totalPages} pag
+                  </span>
+                </div>
+                <div
+                  className={`w-full h-1.5 rounded-full overflow-hidden mt-1.5 ${
+                    isDark ? 'bg-white/10' : 'bg-slate-900/10'
+                  }`}
+                >
+                  <div
+                    className="h-full bg-indigo-500 rounded-full transition-all duration-500"
+                    style={{ width: `${analytics.completionPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Tempo */}
+              <div
+                className={`rounded-xl px-3 py-2 border flex flex-col justify-between ${
+                  isDark
+                    ? 'bg-slate-950/45 border-white/10'
+                    : 'bg-white/80 border-slate-900/10'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold opacity-75">
+                  <span>Giorni Utili</span>
+                  <Calendar className="w-3.5 h-3.5 opacity-60" />
+                </div>
+                <div className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
+                  {analytics.remainingUsefulDays}{' '}
+                  <span className="text-xs font-medium opacity-60">
+                    / {analytics.daysToExam} all&apos;appello
+                  </span>
+                </div>
+                <div className="text-[11px] opacity-65 mt-0.5 truncate">
+                  {analytics.remainingPages} pag rimanenti
+                </div>
+              </div>
+
+              {/* Ritmo */}
+              <div
+                className={`rounded-xl px-3 py-2 border flex flex-col justify-between ${
+                  isDark
+                    ? 'bg-slate-950/45 border-white/10'
+                    : 'bg-white/80 border-slate-900/10'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold opacity-75">
+                  <span>Ritmo Necessario</span>
+                  <Target className="w-3.5 h-3.5 opacity-60" />
+                </div>
+                <div className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
+                  {analytics.newRequiredPace.toFixed(1)}{' '}
+                  <span className="text-xs font-medium opacity-60">
+                    pag/gg
+                  </span>
+                </div>
+                <div className="text-[11px] opacity-65 mt-0.5 truncate">
+                  Media reale: <strong>{analytics.realDailyAvg.toFixed(1)}</strong>{' '}
+                  pag/gg
+                </div>
+              </div>
+
+              {/* Da fare oggi per rimettersi in pari */}
+              <div
+                className={`rounded-xl px-3 py-2 border flex flex-col justify-between ${
+                  isDark
+                    ? 'bg-slate-950/45 border-white/10'
+                    : 'bg-white/80 border-slate-900/10'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold opacity-75">
+                  <span>Da fare oggi</span>
+                  <Clock className="w-3.5 h-3.5 opacity-60" />
+                </div>
+                {analytics.remainingPages === 0 ? (
+                  <>
+                    <div className="text-base sm:text-lg font-extrabold tracking-tight leading-tight text-emerald-500">
+                      0 pag
+                    </div>
+                    <div className="text-[11px] opacity-65 mt-0.5 truncate">
+                      Programma finito!
+                    </div>
+                  </>
+                ) : analytics.catchUpPagesToday > 0 ? (
+                  <>
+                    <div
+                      className={`text-base sm:text-lg font-extrabold tracking-tight leading-tight ${
+                        isDark ? 'text-rose-300' : 'text-rose-700'
+                      }`}
+                    >
+                      {analytics.catchUpPagesToday}{' '}
+                      <span className="text-xs font-semibold opacity-80">
+                        pag
+                      </span>
+                    </div>
+                    <div className="text-[11px] opacity-75 mt-0.5 truncate">
+                      Per tornare in pari
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div
+                      className={`text-base sm:text-lg font-extrabold tracking-tight leading-tight ${
+                        isDark ? 'text-emerald-300' : 'text-emerald-700'
+                      }`}
+                    >
+                      0 pag
+                    </div>
+                    <div className="text-[11px] opacity-75 mt-0.5 truncate">
+                      {analytics.aheadPagesToday > 0
+                        ? `Avanti di ${analytics.aheadPagesToday} pag`
+                        : 'Sei già in pari!'}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div
+              onDragOver={(e) => {
+                if (draggedSection) {
+                  e.preventDefault();
+                  if (layout.left.length === 0) {
+                    setDragOverTarget({ col: 'left', index: 0 });
+                  }
+                }
+              }}
+              onDrop={(e) => {
+                if (draggedSection) {
+                  e.preventDefault();
+                  handleDropSection('left', layout.left.length);
+                }
+              }}
+              className={`space-y-4 min-h-[120px] rounded-2xl transition-colors ${
+                layout.right.length === 0 ? 'lg:col-span-12' : 'lg:col-span-8'
+              } ${
+                draggedSection && layout.left.length === 0
+                  ? isDark
+                    ? 'bg-indigo-950/30 border-2 border-dashed border-indigo-700 p-4'
+                    : 'bg-indigo-50/50 border-2 border-dashed border-indigo-300 p-4'
+                  : ''
+              }`}
+            >
+              {layout.left.length === 0 && draggedSection && (
+                <div
+                  className={`h-24 flex items-center justify-center text-xs font-semibold ${
+                    isDark ? 'text-indigo-400' : 'text-indigo-500'
+                  }`}
+                >
+                  Rilascia qui la sezione nella colonna principale
+                </div>
+              )}
+              {layout.left.map((id, idx) =>
+                renderSection(id, 'left', idx, layout.left.length)
+              )}
+            </div>
+
+            <div
+              onDragOver={(e) => {
+                if (draggedSection) {
+                  e.preventDefault();
+                  if (layout.right.length === 0) {
+                    setDragOverTarget({ col: 'right', index: 0 });
+                  }
+                }
+              }}
+              onDrop={(e) => {
+                if (draggedSection) {
+                  e.preventDefault();
+                  handleDropSection('right', layout.right.length);
+                }
+              }}
+              className={`space-y-4 min-h-[120px] rounded-2xl transition-colors ${
+                layout.left.length === 0 ? 'lg:col-span-12' : 'lg:col-span-4'
+              } ${
+                draggedSection && layout.right.length === 0
+                  ? isDark
+                    ? 'bg-indigo-950/30 border-2 border-dashed border-indigo-700 p-4'
+                    : 'bg-indigo-50/50 border-2 border-dashed border-indigo-300 p-4'
+                  : ''
+              }`}
+            >
+              {layout.right.length === 0 && draggedSection && (
+                <div
+                  className={`h-24 flex items-center justify-center text-xs font-semibold ${
+                    isDark ? 'text-indigo-400' : 'text-indigo-500'
+                  }`}
+                >
+                  Rilascia qui la sezione nella colonna laterale
+                </div>
+              )}
+              {layout.right.map((id, idx) =>
+                renderSection(id, 'right', idx, layout.right.length)
+              )}
+            </div>
+          </div>
+        </main>
+      )}
+
+      {/* =====================================================================
+          PAGINA 2: LIBRETTO MEDICINA (1° - 6° ANNO)
+         ===================================================================== */}
+      {activeTab === 'libretto' && (
+        <main className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-5 space-y-4">
+          {(() => {
+            const calcBlockStats = (blk) => {
+              const subjects = blk.subjects || [];
+              let totalCfu = 0;
+              let gradedCfu = 0;
+              let weightedSum = 0;
+              let passedCount = 0;
+              subjects.forEach((s) => {
+                const c = Math.max(0, Number(s.cfu) || 0);
+                totalCfu += c;
+                if (s.grade !== null && s.grade !== undefined && s.grade !== '') {
+                  const g = Number(s.grade);
+                  if (!isNaN(g) && g >= 18 && g <= 30) {
+                    gradedCfu += c;
+                    weightedSum += g * c;
+                    passedCount += 1;
+                  }
+                }
+              });
+              const blockAvg = gradedCfu > 0 ? weightedSum / gradedCfu : null;
+              return {
+                totalCfu,
+                gradedCfu,
+                blockAvg,
+                passedCount,
+                totalCount: subjects.length,
+              };
+            };
+
+            let globalTotalCfu = 0;
+            let globalGradedCfu = 0;
+            let globalWeightedSum = 0;
+            let globalBlocksPassed = 0;
+            let globalBlocksTotal = 0;
+            let globalBlocksGradeSum = 0;
+            let globalSubjectsPassed = 0;
+
+            [1, 2, 3, 4, 5, 6].forEach((yr) => {
+              (medYears[yr] || []).forEach((blk) => {
+                globalBlocksTotal += 1;
+                const st = calcBlockStats(blk);
+                globalTotalCfu += st.totalCfu;
+                globalGradedCfu += st.gradedCfu;
+                globalSubjectsPassed += st.passedCount;
+                (blk.subjects || []).forEach((s) => {
+                  const c = Math.max(0, Number(s.cfu) || 0);
+                  if (s.grade !== null && s.grade !== undefined && s.grade !== '') {
+                    const g = Number(s.grade);
+                    if (!isNaN(g) && g >= 18 && g <= 30) {
+                      globalWeightedSum += g * c;
+                    }
+                  }
+                });
+                if (st.blockAvg !== null) {
+                  globalBlocksPassed += 1;
+                  globalBlocksGradeSum += Math.round(st.blockAvg);
+                }
+              });
+            });
+
+            const globalWeightedAvg =
+              globalGradedCfu > 0 ? globalWeightedSum / globalGradedCfu : null;
+            const globalArithmeticAvg =
+              globalBlocksPassed > 0
+                ? globalBlocksGradeSum / globalBlocksPassed
+                : null;
+            const globalDegreeBase =
+              globalWeightedAvg !== null
+                ? (globalWeightedAvg * 110) / 30
+                : null;
+
+            const yearBlocks = medYears[selectedMedYear] || [];
+
+            return (
+              <>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div
+                    className={`rounded-2xl border p-3.5 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+                  >
+                    <div
+                      className={`text-xs font-medium ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Media Ponderata (CFU)
+                    </div>
+                    <div
+                      className={`text-xl sm:text-2xl font-extrabold tracking-tight mt-1 ${
+                        isDark ? 'text-indigo-400' : 'text-indigo-600'
+                      }`}
+                    >
+                      {globalWeightedAvg !== null
+                        ? globalWeightedAvg.toFixed(2)
+                        : '—'}
+                      {globalWeightedAvg !== null && (
+                        <span
+                          className={`text-xs font-medium ml-1 ${
+                            isDark ? 'text-slate-500' : 'text-slate-400'
+                          }`}
+                        >
+                          / 30
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className={`text-[11px] mt-1 ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Aritmetica blocchi:{' '}
+                      <strong
+                        className={isDark ? 'text-slate-200' : 'text-slate-700'}
+                      >
+                        {globalArithmeticAvg !== null
+                          ? globalArithmeticAvg.toFixed(2)
+                          : '—'}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div
+                    className={`rounded-2xl border p-3.5 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+                  >
+                    <div
+                      className={`text-xs font-medium ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Base di Laurea
+                    </div>
+                    <div
+                      className={`text-xl sm:text-2xl font-extrabold tracking-tight mt-1 ${
+                        isDark ? 'text-emerald-400' : 'text-emerald-600'
+                      }`}
+                    >
+                      {globalDegreeBase !== null
+                        ? globalDegreeBase.toFixed(1)
+                        : '—'}
+                      {globalDegreeBase !== null && (
+                        <span
+                          className={`text-xs font-medium ml-1 ${
+                            isDark ? 'text-slate-500' : 'text-slate-400'
+                          }`}
+                        >
+                          / 110
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className={`text-[11px] mt-1 ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Proiezione su media ponderata
+                    </div>
+                  </div>
+
+                  <div
+                    className={`rounded-2xl border p-3.5 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+                  >
+                    <div
+                      className={`text-xs font-medium ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      CFU Acquisiti
+                    </div>
+                    <div
+                      className={`text-xl sm:text-2xl font-extrabold tracking-tight mt-1 ${
+                        isDark ? 'text-slate-100' : 'text-slate-900'
+                      }`}
+                    >
+                      {globalGradedCfu}
+                      <span
+                        className={`text-xs font-medium ml-1 ${
+                          isDark ? 'text-slate-500' : 'text-slate-400'
+                        }`}
+                      >
+                        / {globalTotalCfu} CFU
+                      </span>
+                    </div>
+                    <div
+                      className={`text-[11px] mt-1 ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      {globalSubjectsPassed} materie superate
+                    </div>
+                  </div>
+
+                  <div
+                    className={`rounded-2xl border p-3.5 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+                  >
+                    <div
+                      className={`text-xs font-medium ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Blocchi Completati
+                    </div>
+                    <div
+                      className={`text-xl sm:text-2xl font-extrabold tracking-tight mt-1 ${
+                        isDark ? 'text-slate-100' : 'text-slate-900'
+                      }`}
+                    >
+                      {globalBlocksPassed}
+                      <span
+                        className={`text-xs font-medium ml-1 ${
+                          isDark ? 'text-slate-500' : 'text-slate-400'
+                        }`}
+                      >
+                        / {globalBlocksTotal}
+                      </span>
+                    </div>
+                    <div
+                      className={`text-[11px] mt-1 ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Sui 6 anni di Medicina
+                    </div>
+                  </div>
+                </div>
+
+                {/* Selettore Anni 1° - 6° */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="grid grid-cols-3 sm:flex items-center gap-1.5 w-full sm:w-auto">
+                    {[1, 2, 3, 4, 5, 6].map((yr) => {
+                      const count = (medYears[yr] || []).length;
+                      const active = selectedMedYear === yr;
+                      return (
+                        <button
+                          key={yr}
+                          type="button"
+                          onClick={() => setSelectedMedYear(yr)}
+                          className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                            active
+                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                              : isDark
+                              ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span>{yr}° Anno</span>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                              active
+                                ? 'bg-white/20 text-white'
+                                : isDark
+                                ? 'bg-slate-800 text-slate-400'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {yearBlocks.length > 0 && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleToggleAllCurrentBlocks}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                          isDark
+                            ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <ChevronsUpDown className="w-3.5 h-3.5" />
+                        <span>
+                          {areAllCurrentBlocksExpanded
+                            ? 'Chiudi tutti'
+                            : 'Apri tutti'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsBlockReorderMode((v) => !v)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                          isBlockReorderMode
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : isDark
+                            ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <LayoutGrid className="w-3.5 h-3.5" />
+                        <span>{isBlockReorderMode ? 'Fine' : 'Riordina'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Aggiungi nuovo blocco / corso integrato */}
+                <form
+                  onSubmit={handleAddMedBlock}
+                  className={`rounded-2xl border p-3 sm:p-4 shadow-sm flex flex-col sm:flex-row gap-2.5 ${cardSurfaceClass}`}
+                >
+                  <input
+                    type="text"
+                    value={newBlockName}
+                    onChange={(e) => setNewBlockName(e.target.value)}
+                    placeholder={`Nuovo blocco / corso integrato per il ${selectedMedYear}° Anno...`}
+                    className={`flex-1 rounded-xl border px-3 py-2 text-sm ${inputMutedSurfaceClass}`}
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Aggiungi Blocco</span>
+                  </button>
+                </form>
+
+                {/* Lista Blocchi dell'anno */}
+                {yearBlocks.length === 0 ? (
+                  <div
+                    className={`rounded-2xl border border-dashed p-8 text-center text-sm ${
+                      isDark
+                        ? 'border-slate-800 text-slate-400 bg-slate-900/40'
+                        : 'border-slate-200 text-slate-500 bg-white'
+                    }`}
+                  >
+                    Nessun blocco inserito per il {selectedMedYear}° Anno.
+                    Aggiungi un corso integrato qui sopra!
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {yearBlocks.map((block, bIdx) => {
+                      const st = calcBlockStats(block);
+                      const isExpanded = Boolean(expandedBlocks[block.id]);
+                      const draft = newSubjectDrafts[block.id] || {
+                        name: '',
+                        cfu: '6',
+                        grade: '',
+                      };
+
+                      return (
+                        <div
+                          key={block.id}
+                          draggable={blockDragReadyId === block.id}
+                          onDragStart={() => setDraggedBlockId(block.id)}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (dragOverBlockIdx !== bIdx)
+                              setDragOverBlockIdx(bIdx);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            handleDropMedBlock(bIdx);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedBlockId(null);
+                            setDragOverBlockIdx(null);
+                            setBlockDragReadyId(null);
+                          }}
+                          className={`rounded-2xl border shadow-sm overflow-hidden transition-all ${cardSurfaceClass} ${
+                            dragOverBlockIdx === bIdx &&
+                            draggedBlockId !== block.id
+                              ? 'ring-2 ring-indigo-500'
+                              : ''
+                          }`}
+                        >
+                          <div
+                            onClick={() => toggleBlockExpanded(block.id)}
+                            className={`px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none ${
+                              isExpanded
+                                ? `border-b ${
+                                    isDark
+                                      ? 'border-slate-800'
+                                      : 'border-slate-100'
+                                  }`
+                                : ''
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <button
+                                type="button"
+                                className={`p-1 rounded-lg ${
+                                  isDark
+                                    ? 'text-slate-400 hover:bg-slate-800'
+                                    : 'text-slate-500 hover:bg-slate-100'
+                                }`}
+                              >
+                                {isExpanded ? (
+                                  <ChevronDown className="w-4 h-4" />
+                                ) : (
+                                  <ChevronRight className="w-4 h-4" />
+                                )}
+                              </button>
+
+                              {editingBlockId === block.id ? (
+                                <input
+                                  type="text"
+                                  value={editingBlockTitle}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={(e) =>
+                                    setEditingBlockTitle(e.target.value)
+                                  }
+                                  onBlur={() =>
+                                    handleRenameMedBlock(
+                                      selectedMedYear,
+                                      block.id
+                                    )
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter')
+                                      handleRenameMedBlock(
+                                        selectedMedYear,
+                                        block.id
+                                      );
+                                    if (e.key === 'Escape')
+                                      setEditingBlockId(null);
+                                  }}
+                                  autoFocus
+                                  className={`px-2 py-0.5 rounded-lg border border-indigo-500 text-sm font-bold ${inputSurfaceClass}`}
+                                />
+                              ) : (
+                                <h3
+                                  className={`text-sm sm:text-base font-bold truncate ${
+                                    isDark ? 'text-slate-100' : 'text-slate-900'
+                                  }`}
+                                >
+                                  {block.name}
+                                </h3>
+                              )}
+                            </div>
+
+                            <div
+                              className="flex flex-wrap items-center gap-1.5 shrink-0"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                                  st.blockAvg !== null
+                                    ? indigoPillClass
+                                    : isDark
+                                    ? 'bg-slate-800 text-slate-400 border-slate-700'
+                                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                                }`}
+                              >
+                                Media:{' '}
+                                {st.blockAvg !== null
+                                  ? st.blockAvg.toFixed(2)
+                                  : '—'}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                  isDark
+                                    ? 'bg-slate-800 text-slate-300'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {st.gradedCfu}/{st.totalCfu} CFU
+                              </span>
+
+                              {isBlockReorderMode && (
+                                <div className="inline-flex items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => moveBlockUp(bIdx)}
+                                    disabled={bIdx === 0}
+                                    className="p-1 rounded-lg hover:bg-slate-700/20 disabled:opacity-30 cursor-pointer"
+                                  >
+                                    <ArrowUp className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => moveBlockDown(bIdx)}
+                                    disabled={bIdx === yearBlocks.length - 1}
+                                    className="p-1 rounded-lg hover:bg-slate-700/20 disabled:opacity-30 cursor-pointer"
+                                  >
+                                    <ArrowDown className="w-3.5 h-3.5" />
+                                  </button>
+                                  <span
+                                    onMouseDown={() =>
+                                      setBlockDragReadyId(block.id)
+                                    }
+                                    onMouseUp={() => setBlockDragReadyId(null)}
+                                    className="hidden md:inline-flex p-1 cursor-grab"
+                                  >
+                                    <GripVertical className="w-3.5 h-3.5" />
+                                  </span>
+                                </div>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingBlockId(block.id);
+                                  setEditingBlockTitle(block.name);
+                                }}
+                                className={`p-1.5 rounded-lg cursor-pointer ${
+                                  isDark
+                                    ? 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                                    : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                                }`}
+                                title="Rinomina blocco"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleDeleteMedBlock(
+                                    selectedMedYear,
+                                    block.id
+                                  )
+                                }
+                                className={`p-1.5 rounded-lg cursor-pointer ${
+                                  isDark
+                                    ? 'text-slate-400 hover:bg-rose-950/60 hover:text-rose-400'
+                                    : 'text-slate-400 hover:bg-rose-50 hover:text-rose-600'
+                                }`}
+                                title="Elimina blocco"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="p-3.5 sm:p-4 space-y-3">
+                              {(block.subjects || []).length > 0 && (
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-left border-collapse text-sm min-w-[460px]">
+                                    <thead>
+                                      <tr
+                                        className={`border-b text-xs ${
+                                          isDark
+                                            ? 'border-slate-800 text-slate-400'
+                                            : 'border-slate-200 text-slate-500'
+                                        }`}
+                                      >
+                                        <th className="py-1.5 font-semibold">
+                                          Materia / Modulo
+                                        </th>
+                                        <th className="py-1.5 font-semibold w-24">
+                                          CFU
+                                        </th>
+                                        <th className="py-1.5 font-semibold w-32">
+                                          Voto
+                                        </th>
+                                        <th className="py-1.5 font-semibold text-right w-14">
+                                          &nbsp;
+                                        </th>
+                                      </tr>
+                                    </thead>
+                                    <tbody
+                                      className={`divide-y ${
+                                        isDark
+                                          ? 'divide-slate-800/80'
+                                          : 'divide-slate-100'
+                                      }`}
+                                    >
+                                      {(block.subjects || []).map((sub) => {
+                                        const gradeVal =
+                                          sub.lode && sub.grade === 30
+                                            ? '30L'
+                                            : sub.grade !== null &&
+                                              sub.grade !== undefined
+                                            ? String(sub.grade)
+                                            : '';
+                                        return (
+                                          <tr key={sub.id}>
+                                            <td className="py-2 pr-2 font-medium">
+                                              {sub.name}
+                                            </td>
+                                            <td className="py-2 pr-2">
+                                              <input
+                                                type="number"
+                                                min="0.5"
+                                                step="0.5"
+                                                value={sub.cfu}
+                                                onChange={(e) =>
+                                                  handleUpdateMedSubject(
+                                                    selectedMedYear,
+                                                    block.id,
+                                                    sub.id,
+                                                    {
+                                                      cfu: Math.max(
+                                                        0.5,
+                                                        Number(e.target.value) ||
+                                                          0.5
+                                                      ),
+                                                    }
+                                                  )
+                                                }
+                                                className={`w-20 rounded-lg border px-2 py-1 text-xs font-semibold ${inputMutedSurfaceClass}`}
+                                              />
+                                            </td>
+                                            <td className="py-2 pr-2">
+                                              <select
+                                                value={gradeVal}
+                                                onChange={(e) => {
+                                                  const v = e.target.value;
+                                                  if (v === '') {
+                                                    handleUpdateMedSubject(
+                                                      selectedMedYear,
+                                                      block.id,
+                                                      sub.id,
+                                                      {
+                                                        grade: null,
+                                                        lode: false,
+                                                      }
+                                                    );
+                                                  } else if (v === '30L') {
+                                                    handleUpdateMedSubject(
+                                                      selectedMedYear,
+                                                      block.id,
+                                                      sub.id,
+                                                      { grade: 30, lode: true }
+                                                    );
+                                                  } else {
+                                                    handleUpdateMedSubject(
+                                                      selectedMedYear,
+                                                      block.id,
+                                                      sub.id,
+                                                      {
+                                                        grade: Number(v),
+                                                        lode: false,
+                                                      }
+                                                    );
+                                                  }
+                                                }}
+                                                className={`w-24 rounded-lg border px-2 py-1 text-xs font-bold ${inputMutedSurfaceClass}`}
+                                              >
+                                                <option value="">—</option>
+                                                <option value="30L">30L</option>
+                                                {[
+                                                  30, 29, 28, 27, 26, 25, 24, 23,
+                                                  22, 21, 20, 19, 18,
+                                                ].map((g) => (
+                                                  <option
+                                                    key={g}
+                                                    value={String(g)}
+                                                  >
+                                                    {g}
+                                                  </option>
+                                                ))}
+                                              </select>
+                                            </td>
+                                            <td className="py-2 text-right">
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  handleDeleteMedSubject(
+                                                    selectedMedYear,
+                                                    block.id,
+                                                    sub.id
+                                                  )
+                                                }
+                                                className={`p-1.5 rounded-lg cursor-pointer ${
+                                                  isDark
+                                                    ? 'text-slate-500 hover:text-rose-400 hover:bg-rose-950/60'
+                                                    : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
+                                                }`}
+                                              >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                              </button>
+                                            </td>
+                                          </tr>
+                                        );
+                                      })}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+
+                              <form
+                                onSubmit={(e) =>
+                                  handleAddMedSubject(
+                                    e,
+                                    selectedMedYear,
+                                    block.id
+                                  )
+                                }
+                                className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-slate-200/60 dark:border-slate-800"
+                              >
+                                <input
+                                  type="text"
+                                  placeholder="Aggiungi materia / modulo..."
+                                  value={draft.name}
+                                  onChange={(e) =>
+                                    setNewSubjectDrafts((prev) => ({
+                                      ...prev,
+                                      [block.id]: {
+                                        ...draft,
+                                        name: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className={`sm:col-span-6 rounded-xl border px-3 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                                />
+                                <input
+                                  type="number"
+                                  min="0.5"
+                                  step="0.5"
+                                  placeholder="CFU"
+                                  value={draft.cfu}
+                                  onChange={(e) =>
+                                    setNewSubjectDrafts((prev) => ({
+                                      ...prev,
+                                      [block.id]: {
+                                        ...draft,
+                                        cfu: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className={`sm:col-span-2 rounded-xl border px-3 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                                />
+                                <select
+                                  value={draft.grade}
+                                  onChange={(e) =>
+                                    setNewSubjectDrafts((prev) => ({
+                                      ...prev,
+                                      [block.id]: {
+                                        ...draft,
+                                        grade: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className={`sm:col-span-2 rounded-xl border px-2.5 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                                >
+                                  <option value="">Voto (—)</option>
+                                  <option value="30L">30L</option>
+                                  {[
+                                    30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20,
+                                    19, 18,
+                                  ].map((g) => (
+                                    <option key={g} value={String(g)}>
+                                      {g}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="submit"
+                                  className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold transition cursor-pointer"
+                                >
+                                  <Plus className="w-4 h-4" />
+                                  <span>Aggiungi</span>
+                                </button>
+                              </form>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </main>
+      )}
+
+      {/* =====================================================================
+          PAGINA 3: TIROCINI (STILE NOTION)
+         ===================================================================== */}
+      {activeTab === 'tirocinio' && (
+        <main className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-5 space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div
+              className={`rounded-2xl border p-3.5 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+            >
+              <div
+                className={`text-xs font-medium ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                Completamento Giorni
+              </div>
+              <div
+                className={`text-xl sm:text-2xl font-extrabold tracking-tight mt-1 ${
+                  isDark ? 'text-emerald-400' : 'text-emerald-600'
+                }`}
+              >
+                {tirociniStats.pct.toFixed(0)}%
+              </div>
+              <div
+                className={`w-full h-1.5 rounded-full overflow-hidden mt-2 ${
+                  isDark ? 'bg-slate-800' : 'bg-slate-100'
+                }`}
+              >
+                <div
+                  className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                  style={{ width: `${tirociniStats.pct}%` }}
+                />
+              </div>
+            </div>
+
+            <div
+              className={`rounded-2xl border p-3.5 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+            >
+              <div
+                className={`text-xs font-medium ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                Giorni Svolti
+              </div>
+              <div
+                className={`text-xl sm:text-2xl font-extrabold tracking-tight mt-1 ${
+                  isDark ? 'text-slate-100' : 'text-slate-900'
+                }`}
+              >
+                {tirociniStats.doneDays}
+                <span
+                  className={`text-xs font-medium ml-1 ${
+                    isDark ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  / {tirociniStats.totalDays} gg
+                </span>
+              </div>
+              <div
+                className={`text-[11px] mt-1 ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                Restano {tirociniStats.remainingDays} giorni
+              </div>
+            </div>
+
+            <div
+              className={`rounded-2xl border p-3.5 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+            >
+              <div
+                className={`text-xs font-medium ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                Rotazioni Fatte
+              </div>
+              <div
+                className={`text-xl sm:text-2xl font-extrabold tracking-tight mt-1 ${
+                  isDark ? 'text-indigo-400' : 'text-indigo-600'
+                }`}
+              >
+                {tirociniStats.doneRotations}
+                <span
+                  className={`text-xs font-medium ml-1 ${
+                    isDark ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  / {tirociniStats.totalRotations}
+                </span>
+              </div>
+              <div
+                className={`text-[11px] mt-1 ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                {tirociniStats.inProgressRotations} in corso
+              </div>
+            </div>
+
+            <div
+              className={`rounded-2xl border p-3.5 shadow-sm flex flex-col justify-between ${cardSurfaceClass}`}
+            >
+              <div
+                className={`text-xs font-medium ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                Moduli Tirocinio
+              </div>
+              <div
+                className={`text-xl sm:text-2xl font-extrabold tracking-tight mt-1 ${
+                  isDark ? 'text-slate-100' : 'text-slate-900'
+                }`}
+              >
+                {tirociniList.filter((t) => t.verbalizzato).length}
+                <span
+                  className={`text-xs font-medium ml-1 ${
+                    isDark ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
+                  / {tirociniList.length} verbalizzati
+                </span>
+              </div>
+              <div
+                className={`text-[11px] mt-1 ${
+                  isDark ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                Stato libretti clinici
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <form
+              onSubmit={handleAddTirocinioModule}
+              className={`flex-1 rounded-2xl border p-3 shadow-sm flex flex-col sm:flex-row gap-2 ${cardSurfaceClass}`}
+            >
+              <input
+                type="text"
+                value={newTirocinioModuleName}
+                onChange={(e) => setNewTirocinioModuleName(e.target.value)}
+                placeholder="Nuovo modulo (es. Tirocinio 4)..."
+                className={`flex-1 rounded-xl border px-3 py-2 text-sm ${inputMutedSurfaceClass}`}
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Aggiungi Tirocinio</span>
+              </button>
+            </form>
+
+            {tirociniList.length > 0 && (
+              <button
+                type="button"
+                onClick={handleToggleAllTirocini}
+                className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-2xl border text-xs font-semibold shadow-sm transition cursor-pointer shrink-0 ${
+                  isDark
+                    ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <ChevronsUpDown className="w-4 h-4" />
+                <span>
+                  {areAllTirociniExpanded ? 'Chiudi tutti' : 'Apri tutti'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-3">
+            {tirociniList.map((mod) => {
+              const isExpanded = Boolean(expandedTirocini[mod.id]);
+              const modTotalDays = (mod.rotations || []).reduce(
+                (acc, r) => acc + Math.max(0, Number(r.durationDays) || 0),
+                0
+              );
+              const modDoneDays = (mod.rotations || [])
+                .filter((r) => r.status === 'done')
+                .reduce(
+                  (acc, r) => acc + Math.max(0, Number(r.durationDays) || 0),
+                  0
+                );
+              const draft = newRotationDrafts[mod.id] || {
+                icon: '🏥',
+                name: '',
+                durationDays: 5,
+                startDate: '',
+                endDate: '',
+                status: 'not_started',
+              };
+
+              return (
+                <section
+                  key={mod.id}
+                  className={`rounded-2xl border shadow-sm overflow-hidden ${cardSurfaceClass}`}
+                >
+                  <div
+                    onClick={() => toggleTirocinioExpanded(mod.id)}
+                    className={`px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none ${
+                      isExpanded
+                        ? `border-b ${
+                            isDark ? 'border-slate-800' : 'border-slate-100'
+                          }`
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <button
+                        type="button"
+                        className={`p-1 rounded-lg ${
+                          isDark
+                            ? 'text-slate-400 hover:bg-slate-800'
+                            : 'text-slate-500 hover:bg-slate-100'
+                        }`}
+                      >
+                        {isExpanded ? (
+                          <ChevronDown className="w-4 h-4" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4" />
+                        )}
+                      </button>
+
+                      {editingTirocinioId === mod.id ? (
+                        <input
+                          type="text"
+                          value={editingTirocinioTitle}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) =>
+                            setEditingTirocinioTitle(e.target.value)
+                          }
+                          onBlur={() => handleRenameTirocinioModule(mod.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter')
+                              handleRenameTirocinioModule(mod.id);
+                            if (e.key === 'Escape')
+                              setEditingTirocinioId(null);
+                          }}
+                          autoFocus
+                          className={`px-2 py-0.5 rounded-lg border border-indigo-500 text-sm font-bold ${inputSurfaceClass}`}
+                        />
+                      ) : (
+                        <h3 className="text-sm sm:text-base font-bold truncate">
+                          {mod.name}
+                        </h3>
+                      )}
+
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                          isDark
+                            ? 'bg-slate-800 text-slate-300'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {modDoneDays}/{modTotalDays} gg
+                      </span>
+                    </div>
+
+                    <div
+                      className="flex items-center gap-1.5 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleToggleTirocinioVerbalizzato(mod.id)
+                        }
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                          mod.verbalizzato
+                            ? isDark
+                              ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : isDark
+                            ? 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:text-slate-900'
+                        }`}
+                      >
+                        {mod.verbalizzato ? (
+                          <CheckSquare className="w-3.5 h-3.5" />
+                        ) : (
+                          <Square className="w-3.5 h-3.5" />
+                        )}
+                        <span>Verbalizzato</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTirocinioId(mod.id);
+                          setEditingTirocinioTitle(mod.name);
+                        }}
+                        className={`p-1.5 rounded-lg cursor-pointer ${
+                          isDark
+                            ? 'text-slate-400 hover:bg-slate-800'
+                            : 'text-slate-400 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTirocinioModule(mod.id)}
+                        className={`p-1.5 rounded-lg cursor-pointer ${
+                          isDark
+                            ? 'text-slate-400 hover:bg-rose-950/60 hover:text-rose-400'
+                            : 'text-slate-400 hover:bg-rose-50 hover:text-rose-600'
+                        }`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="p-3.5 sm:p-4 space-y-3">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-sm min-w-[600px]">
+                          <thead>
+                            <tr
+                              className={`border-b text-xs ${
+                                isDark
+                                  ? 'border-slate-800 text-slate-400'
+                                  : 'border-slate-200 text-slate-500'
+                              }`}
+                            >
+                              <th className="py-1.5 font-semibold">Reparto</th>
+                              <th className="py-1.5 font-semibold w-24">
+                                Giorni
+                              </th>
+                              <th className="py-1.5 font-semibold w-36">
+                                Inizio
+                              </th>
+                              <th className="py-1.5 font-semibold w-36">
+                                Fine
+                              </th>
+                              <th className="py-1.5 font-semibold w-36">
+                                Stato
+                              </th>
+                              <th className="py-1.5 font-semibold w-12"></th>
+                            </tr>
+                          </thead>
+                          <tbody
+                            className={`divide-y ${
+                              isDark
+                                ? 'divide-slate-800/80'
+                                : 'divide-slate-100'
+                            }`}
+                          >
+                            {(mod.rotations || []).map((rot) => (
+                              <tr key={rot.id}>
+                                <td className="py-2 pr-2 font-medium">
+                                  <span className="mr-1.5">{rot.icon}</span>
+                                  {rot.name}
+                                </td>
+                                <td className="py-2 pr-2">
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    value={rot.durationDays}
+                                    onChange={(e) =>
+                                      handleUpdateRotation(mod.id, rot.id, {
+                                        durationDays: Math.max(
+                                          1,
+                                          Number(e.target.value) || 1
+                                        ),
+                                      })
+                                    }
+                                    className={`w-16 rounded-lg border px-2 py-1 text-xs font-semibold ${inputMutedSurfaceClass}`}
+                                  />
+                                </td>
+                                <td className="py-2 pr-2">
+                                  <input
+                                    type="date"
+                                    value={rot.startDate || ''}
+                                    onChange={(e) =>
+                                      handleUpdateRotation(mod.id, rot.id, {
+                                        startDate: e.target.value,
+                                      })
+                                    }
+                                    className={`w-full rounded-lg border px-2 py-1 text-xs ${inputMutedSurfaceClass}`}
+                                  />
+                                </td>
+                                <td className="py-2 pr-2">
+                                  <input
+                                    type="date"
+                                    value={rot.endDate || ''}
+                                    onChange={(e) =>
+                                      handleUpdateRotation(mod.id, rot.id, {
+                                        endDate: e.target.value,
+                                      })
+                                    }
+                                    className={`w-full rounded-lg border px-2 py-1 text-xs ${inputMutedSurfaceClass}`}
+                                  />
+                                </td>
+                                <td className="py-2 pr-2">
+                                  <select
+                                    value={rot.status}
+                                    onChange={(e) =>
+                                      handleUpdateRotation(mod.id, rot.id, {
+                                        status: e.target.value,
+                                      })
+                                    }
+                                    className={`w-full rounded-lg border px-2 py-1 text-xs font-semibold ${
+                                      rot.status === 'done'
+                                        ? isDark
+                                          ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800'
+                                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : rot.status === 'in_progress'
+                                        ? isDark
+                                          ? 'bg-amber-950/60 text-amber-300 border-amber-800'
+                                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                                        : inputMutedSurfaceClass
+                                    }`}
+                                  >
+                                    <option value="not_started">
+                                      Da fare
+                                    </option>
+                                    <option value="in_progress">
+                                      In corso
+                                    </option>
+                                    <option value="done">Completato</option>
+                                  </select>
+                                </td>
+                                <td className="py-2 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleDeleteRotation(mod.id, rot.id)
+                                    }
+                                    className={`p-1.5 rounded-lg cursor-pointer ${
+                                      isDark
+                                        ? 'text-slate-500 hover:text-rose-400'
+                                        : 'text-slate-400 hover:text-rose-600'
+                                    }`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <form
+                        onSubmit={(e) => handleAddRotation(e, mod.id)}
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2 border-t border-slate-200/60 dark:border-slate-800"
+                      >
+                        <select
+                          value={draft.icon}
+                          onChange={(e) =>
+                            setNewRotationDrafts((prev) => ({
+                              ...prev,
+                              [mod.id]: { ...draft, icon: e.target.value },
+                            }))
+                          }
+                          className={`sm:col-span-1 rounded-xl border px-2 py-1.5 text-sm ${inputMutedSurfaceClass}`}
+                        >
+                          {TIROCINIO_ICONS.map((ic) => (
+                            <option key={ic} value={ic}>
+                              {ic}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          placeholder="Reparto (es. Nefrologia)"
+                          value={draft.name}
+                          onChange={(e) =>
+                            setNewRotationDrafts((prev) => ({
+                              ...prev,
+                              [mod.id]: { ...draft, name: e.target.value },
+                            }))
+                          }
+                          className={`sm:col-span-3 rounded-xl border px-3 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                        />
+                        <input
+                          type="number"
+                          min="1"
+                          placeholder="gg"
+                          value={draft.durationDays}
+                          onChange={(e) =>
+                            setNewRotationDrafts((prev) => ({
+                              ...prev,
+                              [mod.id]: {
+                                ...draft,
+                                durationDays: e.target.value,
+                              },
+                            }))
+                          }
+                          className={`sm:col-span-2 rounded-xl border px-3 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                        />
+                        <input
+                          type="date"
+                          value={draft.startDate}
+                          onChange={(e) =>
+                            setNewRotationDrafts((prev) => ({
+                              ...prev,
+                              [mod.id]: { ...draft, startDate: e.target.value },
+                            }))
+                          }
+                          className={`sm:col-span-2 rounded-xl border px-2.5 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                        />
+                        <input
+                          type="date"
+                          value={draft.endDate}
+                          onChange={(e) =>
+                            setNewRotationDrafts((prev) => ({
+                              ...prev,
+                              [mod.id]: { ...draft, endDate: e.target.value },
+                            }))
+                          }
+                          className={`sm:col-span-2 rounded-xl border px-2.5 py-1.5 text-xs sm:text-sm ${inputMutedSurfaceClass}`}
+                        />
+                        <button
+                          type="submit"
+                          className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold transition cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Aggiungi</span>
+                        </button>
+                      </form>
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        </main>
       )}
     </div>
   );
